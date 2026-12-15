@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Hand Flight – First Person</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#000; font-family:system-ui, -apple-system, sans-serif; color:#fff; }
+  #game { display:block; }
+  .dim { opacity:.7; font-size:12px; }
+  #hud { position:fixed; top:16px; left:16px; font-size:14px; line-height:1.7; background:rgba(0,20,40,.45);
+         padding:10px 16px; border-radius:12px; pointer-events:none; min-width:170px; }
+  #hud b { font-size:22px; }
+  #cam { position:fixed; right:16px; top:16px; width:160px; height:120px; border-radius:12px; overflow:hidden;
+         border:2px solid rgba(255,255,255,.6); display:none; background:#111; }
+  #cam video, #cam canvas { position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); object-fit:fill; }
+  #boostTag { position:fixed; left:0; right:0; top:20px; text-align:center; font-weight:800; font-size:22px; letter-spacing:5px;
+              color:#ffb020; opacity:0; transition:opacity .15s; pointer-events:none; text-shadow:0 2px 8px #000; }
+  #msg { position:fixed; top:28%; left:0; right:0; text-align:center; font-size:38px; font-weight:800;
+         text-shadow:0 3px 12px rgba(0,0,0,.5); pointer-events:none; transition:opacity .3s; }
+  .hidden { opacity:0; }
+  #flash { position:fixed; inset:0; background:#ff4020; opacity:0; pointer-events:none; }
+  #start { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+           background:linear-gradient(180deg, rgba(10,40,80,.75), rgba(0,0,0,.75)); }
+  .card { max-width:460px; padding:30px 34px; background:rgba(20,40,60,.75); border:1px solid rgba(255,255,255,.2);
+          border-radius:18px; text-align:center; }
+  .card h1 { margin:0 0 8px; font-size:36px; }
+  .card p { line-height:1.5; opacity:.9; }
+  .card ul { text-align:left; line-height:1.7; padding-left:20px; }
+  button { font:inherit; font-weight:700; font-size:16px; padding:12px 22px; margin:6px; border-radius:10px; border:none;
+           background:#ffb020; color:#1a1200; cursor:pointer; }
+  button.secondary { background:rgba(255,255,255,.15); color:#fff; }
+  button:disabled { opacity:.5; cursor:wait; }
+  #err { color:#ff8a7a; min-height:1em; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div>Score <b id="score">0</b> &nbsp;<span class="dim">best <span id="best">0</span></span></div>
+  <div>Speed <span id="spd">0</span> km/h</div>
+  <div>Altitude <span id="alt">0</span> m</div>
+  <div id="mode" class="dim">—</div>
+</div>
+<div id="boostTag">BOOST</div>
+
+<div id="cam">
+  <video id="video" playsinline muted></video>
+  <canvas id="overlay" width="640" height="480"></canvas>
+</div>
+
+<div id="msg" class="hidden"></div>
+<div id="flash"></div>
+
+<div id="start">
+  <div class="card">
+    <h1>✈ Hand Flight</h1>
+    <p>Fly from the cockpit. Hold your hands up like you're gripping a steering wheel.</p>
+    <ul>
+      <li><b>Tilt</b> hands → bank &amp; turn</li>
+      <li><b>Raise / lower</b> hands → climb / dive</li>
+      <li><b>Fists</b> → boost</li>
+      <li>Fly through the <b style="color:#ffd23f">gold rings</b></li>
+    </ul>
+    <button id="btnCam">Start with hand control</button>
+    <button id="btnKey" class="secondary">Keyboard only</button>
+    <p class="dim">Keys: arrows/WASD, Shift = boost, C = recalibrate, I = invert pitch</p>
+    <p id="err"></p>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+// ---------- Tunables ----------
+const MAX_BANK        = 1.0;    // rad
+const MAX_CLIMB       = 0.65;   // rad (~37°) steepest climb
+const MAX_DIVE        = 1.1;    // rad (~63°) steepest dive: raise for an even steeper dive
+const PITCH_UP_FULL   = 0.22;   // how far hands rise for full climb
+const PITCH_DOWN_FULL = 0.14;   // how far hands drop for full dive: lower = more sensitive
+const LEVEL_TRIM      = 0;      // try 0.02 if it still drifts up, -0.02 if it drifts down
+const CALIBRATE_MS    = 1500;   // how long to hold still at the start
+const TURN_RATE       = 0.95;   // rad/s at full bank
+const CRUISE          = 80;     // m/s
+const BOOST           = 150;    // m/s
+const RING_R          = 22;     // m
+const ROLL_FULL       = 0.6;    // hand tilt (rad) for full bank
+const GRIP_SNAP       = 0.6;    // 0 = hands float freely, 1 = hands locked to the yoke
+
+// ---------- Renderer / scenes ----------
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.autoClear = false;
+
+const scene = new THREE.Scene();
+const SKY = 0x9fd3ff;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 500, 2300);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 3200);
+
+scene.add(new THREE.HemisphereLight(0xdff1ff, 0x4a6a3a, 1.6));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
+sun.position.set(300, 500, 200);
+scene.add(sun);
+
+// The cockpit is drawn on top of the world with its own camera
+const cockpitScene = new THREE.Scene();
+const cockpitCam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.02, 20);
+cockpitScene.add(new THREE.HemisphereLight(0xe8f4ff, 0x554a40, 1.5));
+const cabinSun = new THREE.DirectionalLight(0xfff0d8, 1.8);
+cabinSun.position.set(0.8, 2, 0.8);
+cockpitScene.add(cabinSun);
+
+// ---------- Terrain (infinite, recentered) ----------
+function heightAt(x, z) {
+  let h = 0;
+  h += Math.sin(x * 0.0011) * Math.cos(z * 0.0009) * 140;
+  h += Math.sin(x * 0.0031 + 1.7) * Math.sin(z * 0.0027 + 0.4) * 60;
+  h += Math.sin((x + z) * 0.0063 + 2.3) * Math.cos((x - z) * 0.0057) * 22;
+  h += Math.sin(x * 0.017) * Math.cos(z * 0.015) * 6;
+  return h + 40;
+}
+
+const TERRAIN_SIZE = 6000, SEG = 180, SNAP = 400;
+const tGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
+tGeo.rotateX(-Math.PI / 2);
+const baseXZ = tGeo.attributes.position.array.slice();
+tGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(tGeo.attributes.position.count * 3), 3));
+const terrain = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
+terrain.frustumCulled = false;
+scene.add(terrain);
+
+const C_SAND = new THREE.Color(0xd8c98a), C_GRASS = new THREE.Color(0x4f8f3a), C_FOREST = new THREE.Color(0x3d6b2f),
+      C_ROCK = new THREE.Color(0x7a6f66), C_SNOW = new THREE.Color(0xf2f4f7);
+
+function updateTerrain(cx, cz) {
+  terrain.position.set(cx, 0, cz);
+  const pos = tGeo.attributes.position.array, col = tGeo.attributes.color.array;
+  for (let i = 0; i < pos.length; i += 3) {
+    const h = heightAt(baseXZ[i] + cx, baseXZ[i + 2] + cz);
+    pos[i + 1] = h;
+    const c = h < 4 ? C_SAND : h < 70 ? C_GRASS : h < 150 ? C_FOREST : h < 220 ? C_ROCK : C_SNOW;
+    col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
+  }
+  tGeo.attributes.position.needsUpdate = true;
+  tGeo.attributes.color.needsUpdate = true;
+  tGeo.computeVertexNormals();
+}
+updateTerrain(0, 0);
+
+const water = new THREE.Mesh(
+  new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2),
+  new THREE.MeshStandardMaterial({ color: 0x2f7fb8, roughness: 0.25, metalness: 0.1 })
+);
+scene.add(water);
+
+// ---------- Clouds ----------
+const clouds = [];
+const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
+const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, transparent: true, opacity: 0.92 });
+for (let i = 0; i < 70; i++) {
+  const g = new THREE.Group();
+  const n = 3 + Math.floor(Math.random() * 4);
+  for (let j = 0; j < n; j++) {
+    const m = new THREE.Mesh(cloudGeo, cloudMat);
+    m.position.set((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 30);
+    m.scale.setScalar(15 + Math.random() * 20);
+    g.add(m);
+  }
+  g.position.set((Math.random() - 0.5) * 5000, 340 + Math.random() * 250, (Math.random() - 0.5) * 5000);
+  scene.add(g);
+  clouds.push(g);
+}
+
+const boom = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2),
+  new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true }));
+boom.visible = false;
+scene.add(boom);
+
+// ---------- Cockpit ----------
+const mat = (color, roughness = 0.7, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const M_SHELL = mat(0x59636c, 0.85), M_DASH = mat(0x24282d, 0.9), M_BLACK = mat(0x14161a, 0.5),
+      M_METAL = mat(0x8d959c, 0.35, 0.6), M_RED = mat(0xe8452c, 0.5);
+
+const cockpit = new THREE.Group();
+cockpitScene.add(cockpit);
+
+function roundedPath(path, coords, r) {
+  const pts = coords.map(c => new THREE.Vector2(c[0], c[1]));
+  pts.forEach((p, i) => {
+    const prev = pts[(i + pts.length - 1) % pts.length], next = pts[(i + 1) % pts.length];
+    const a = prev.clone().sub(p).setLength(r).add(p);
+    const b = next.clone().sub(p).setLength(r).add(p);
+    if (i === 0) path.moveTo(a.x, a.y); else path.lineTo(a.x, a.y);
+    path.quadraticCurveTo(p.x, p.y, b.x, b.y);
+  });
+  path.closePath();
+  return path;
+}
+
+// Cabin wall with a windshield and two side windows cut out
+const wall = new THREE.Shape();
+wall.moveTo(-5, -3); wall.lineTo(5, -3); wall.lineTo(5, 3); wall.lineTo(-5, 3); wall.closePath();
+wall.holes.push(
+  roundedPath(new THREE.Path(), [[-0.86, -0.24], [0.86, -0.24], [0.70, 0.54], [-0.70, 0.54]], 0.09),
+  roundedPath(new THREE.Path(), [[0.96, -0.20], [1.75, -0.20], [1.75, 0.50], [0.81, 0.50]], 0.08),
+  roundedPath(new THREE.Path(), [[-0.96, -0.20], [-1.75, -0.20], [-1.75, 0.50], [-0.81, 0.50]], 0.08)
+);
+const shell = new THREE.Mesh(
+  new THREE.ExtrudeGeometry(wall, { depth: 0.06, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }),
+  M_SHELL
+);
+shell.position.z = -1.08;
+cockpit.add(shell);
+
+const dash = new THREE.Mesh(new THREE.BoxGeometry(6, 0.6, 0.3), M_DASH);
+dash.position.set(0, -0.55, -0.95);
+cockpit.add(dash);
+
+// Engine nose and propeller seen through the windshield
+const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), M_RED);
+nose.scale.set(0.7, 0.35, 1.2);
+nose.position.set(0, -0.75, -2.6);
+cockpit.add(nose);
+const prop = new THREE.Group();
+prop.position.set(0, -0.75, -3.9);
+prop.add(new THREE.Mesh(new THREE.CircleGeometry(1.25, 40),
+  new THREE.MeshBasicMaterial({ color: 0x333333, transparent: true, opacity: 0.07, depthWrite: false })));
+prop.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.5, 0.02),
+  new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.25, depthWrite: false })));
+cockpit.add(prop);
+
+// Working instruments
+const gCanvas = document.createElement('canvas');
+gCanvas.width = 768; gCanvas.height = 256;
+const gctx = gCanvas.getContext('2d');
+const gTex = new THREE.CanvasTexture(gCanvas);
+gTex.colorSpace = THREE.SRGBColorSpace;
+const gauges = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.14),
+  new THREE.MeshBasicMaterial({ map: gTex, transparent: true }));
+gauges.position.set(0, -0.345, -0.79);
+cockpit.add(gauges);
+
+function drawDial(cx, label, value, frac) {
+  gctx.save();
+  gctx.translate(cx, 128);
+  gctx.fillStyle = '#0b0d10'; gctx.strokeStyle = '#8d959c'; gctx.lineWidth = 8;
+  gctx.beginPath(); gctx.arc(0, 0, 112, 0, Math.PI * 2); gctx.fill(); gctx.stroke();
+  const ang = f => (135 + 270 * f) * Math.PI / 180;
+  gctx.strokeStyle = '#fff'; gctx.lineWidth = 4;
+  for (let i = 0; i <= 10; i++) {
+    const a = ang(i / 10);
+    gctx.beginPath();
+    gctx.moveTo(Math.cos(a) * 86, Math.sin(a) * 86);
+    gctx.lineTo(Math.cos(a) * 102, Math.sin(a) * 102);
+    gctx.stroke();
+  }
+  gctx.fillStyle = '#fff'; gctx.textAlign = 'center';
+  gctx.font = 'bold 22px sans-serif'; gctx.fillText(label, 0, -34);
+  gctx.font = 'bold 34px sans-serif'; gctx.fillText(value, 0, 68);
+  const a = ang(THREE.MathUtils.clamp(frac, 0, 1));
+  gctx.strokeStyle = '#ffb020'; gctx.lineWidth = 8;
+  gctx.beginPath(); gctx.moveTo(0, 0); gctx.lineTo(Math.cos(a) * 82, Math.sin(a) * 82); gctx.stroke();
+  gctx.restore();
+}
+
+function drawGauges(altitude) {
+  gctx.clearRect(0, 0, 768, 256);
+  const kmh = Math.round(state.speed * 3.6);
+  drawDial(128, 'KM/H', kmh, kmh / 700);
+  drawDial(640, 'ALT M', Math.round(altitude), altitude / 900);
+  // Artificial horizon
+  gctx.save();
+  gctx.translate(384, 128);
+  gctx.beginPath(); gctx.arc(0, 0, 112, 0, Math.PI * 2);
+  gctx.save();
+  gctx.clip();
+  gctx.rotate(-state.bank);
+  const y = state.pitch * 130;
+  gctx.fillStyle = '#3d9be0'; gctx.fillRect(-300, -400, 600, 400 + y);
+  gctx.fillStyle = '#8a5a2b'; gctx.fillRect(-300, y, 600, 400);
+  gctx.fillStyle = '#fff'; gctx.fillRect(-300, y - 2, 600, 4);
+  gctx.restore();
+  gctx.strokeStyle = '#8d959c'; gctx.lineWidth = 8; gctx.stroke();
+  gctx.fillStyle = '#ffb020';
+  gctx.fillRect(-66, -4, 44, 8); gctx.fillRect(22, -4, 44, 8); gctx.fillRect(-5, -5, 10, 10);
+  gctx.restore();
+  gTex.needsUpdate = true;
+}
+
+// Yoke (steering wheel)
+const YOKE_Y = -0.31, YOKE_Z = -0.62;
+const yoke = new THREE.Group();
+yoke.position.set(0, YOKE_Y, YOKE_Z);
+cockpit.add(yoke);
+const yokeBar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.028, 0.026), M_BLACK);
+yokeBar.position.y = -0.05;
+const yokeHub = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.036), M_BLACK);
+yokeHub.position.y = -0.05;
+const column = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 14), M_METAL);
+column.rotation.x = Math.PI / 2;
+column.position.set(0, -0.05, -0.17);
+yoke.add(yokeBar, yokeHub, column);
+const GRIPS = [new THREE.Vector3(-0.17, 0.015, 0), new THREE.Vector3(0.17, 0.015, 0)];
+for (const p of GRIPS) {
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.13, 14), M_BLACK);
+  grip.position.copy(p);
+  yoke.add(grip);
+}
+
+// ---------- Pilot hands (21 joints each, same layout as the hand tracker) ----------
+const UP = new THREE.Vector3(0, 1, 0);
+const M_SKIN = mat(0xd9a07a, 0.75), M_SLEEVE = mat(0x2d4a38, 0.95), M_CUFF = mat(0x1d3024, 0.95);
+const unitSphere = new THREE.SphereGeometry(1, 12, 10);
+const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 12);
+const sleeveGeo = new THREE.CylinderGeometry(1.5, 1, 1, 16);
+const JOINT_R = [0.019, 0.015, 0.013, 0.011, 0.009];
+for (let f = 0; f < 4; f++) JOINT_R.push(0.0125, 0.0102, 0.0092, 0.0082);
+const BONES = [[0,1],[1,2],[2,3],[3,4],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
+               [17,18],[18,19],[19,20],[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[1,5],[2,5]];
+
+// Resting pose: right hand wrapped around a grip (mirrored for the left hand)
+const REST = [[0.035,-0.03,0.085],[0.015,0.015,0.06],[-0.005,0.035,0.035],[-0.02,0.04,0.01],[-0.025,0.035,-0.012]];
+for (const y of [0.032, 0.011, -0.010, -0.031])
+  REST.push([0.035, y, 0], [0.016, y, -0.034], [-0.014, y, -0.03], [-0.02, y, -0.008]);
+
+function makeHand() {
+  const group = new THREE.Group();
+  const joints = JOINT_R.map(r => {
+    const m = new THREE.Mesh(unitSphere, M_SKIN);
+    m.scale.setScalar(r);
+    group.add(m);
+    return m;
+  });
+  const bones = BONES.map(() => { const m = new THREE.Mesh(unitCyl, M_SKIN); group.add(m); return m; });
+  const sleeve = new THREE.Mesh(sleeveGeo, M_SLEEVE);
+  const cuff = new THREE.Mesh(unitCyl, M_CUFF);
+  group.add(sleeve, cuff);
+  cockpit.add(group);
+  return { joints, bones, sleeve, cuff, cur: JOINT_R.map(() => new THREE.Vector3()), ready: false, scale: 0 };
+}
+const pilotHands = [makeHand(), makeHand()];
+
+const tmpDir = new THREE.Vector3();
+function placeBone(mesh, a, b, r) {
+  tmpDir.subVectors(b, a);
+  const len = Math.max(tmpDir.length(), 1e-5);
+  mesh.position.addVectors(a, b).multiplyScalar(0.5);
+  mesh.scale.set(r, len, r);
+  mesh.quaternion.setFromUnitVectors(UP, tmpDir.divideScalar(len));
+}
+
+const gripPos = new THREE.Vector3(), jointT = new THREE.Vector3(), elbow = new THREE.Vector3(),
+      armA = new THREE.Vector3(), armB = new THREE.Vector3();
+
+function updatePilotHands(dt) {
+  const ease = 1 - Math.exp(-10 * dt);
+  yoke.rotation.z += (-ctl.roll * 0.9 - yoke.rotation.z) * ease;
+  yoke.position.y += (YOKE_Y + ctl.pitch * 0.03 - yoke.position.y) * ease;
+  yoke.position.z += (YOKE_Z + ctl.pitch * 0.05 - yoke.position.z) * ease;
+
+  const follow = 1 - Math.exp(-18 * dt);
+  const asp = (video.videoWidth || 640) / (video.videoHeight || 480);
+
+  for (let s = 0; s < 2; s++) {
+    const h = pilotHands[s], side = s ? 1 : -1;
+    gripPos.copy(GRIPS[s]).applyQuaternion(yoke.quaternion).add(yoke.position);
+    const lm = useCamera && hand.active ? hand.slots[s] : null;
+
+    let cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0;
+    if (lm) {
+      for (const i of [0, 5, 9, 13, 17]) { cx += lm[i].x / 5; cy += lm[i].y / 5; cz += lm[i].z / 5; }
+      // Keep the on-screen hand a steady size however close you are to the webcam
+      const palm = Math.hypot((lm[9].x - lm[0].x) * asp, lm[9].y - lm[0].y, (lm[9].z - lm[0].z) * asp);
+      const want = 0.09 / Math.max(palm, 0.03);
+      h.scale = h.scale ? h.scale + (want - h.scale) * 0.2 : want;
+      const level = hand.calibrated ? hand.calibY : cy;
+      px = (0.5 - cx) * asp * 0.75;
+      py = THREE.MathUtils.clamp(YOKE_Y - (cy - level) * 0.6, -0.42, 0.1);
+      px += (gripPos.x - px) * GRIP_SNAP;
+      py += (gripPos.y - py) * GRIP_SNAP;
+      pz = gripPos.z + 0.03;
+    }
+
+    for (let i = 0; i < 21; i++) {
+      if (lm) {
+        jointT.set(px - (lm[i].x - cx) * asp * h.scale,
+                   py - (lm[i].y - cy) * h.scale,
+                   pz + (lm[i].z - cz) * asp * h.scale);
+      } else {
+        jointT.set(REST[i][0] * side, REST[i][1], REST[i][2]).applyQuaternion(yoke.quaternion).add(gripPos);
+      }
+      if (h.ready) h.cur[i].lerp(jointT, follow); else h.cur[i].copy(jointT);
+      h.joints[i].position.copy(h.cur[i]);
+    }
+    h.ready = true;
+
+    BONES.forEach(([a, b], i) => placeBone(h.bones[i], h.cur[a], h.cur[b], Math.min(JOINT_R[a], JOINT_R[b]) * 0.98));
+
+    elbow.set(side * 0.32, -0.5, -0.15);
+    tmpDir.subVectors(elbow, h.cur[0]).normalize();
+    armA.copy(h.cur[0]).addScaledVector(tmpDir, 0.015);
+    armB.copy(h.cur[0]).addScaledVector(tmpDir, 0.045);
+    placeBone(h.cuff, armA, armB, 0.031);
+    placeBone(h.sleeve, armB, elbow, 0.029);
+  }
+}
+
+// ---------- Flight state ----------
+const state = { pos: new THREE.Vector3(0, 260, 0), heading: 0, pitch: 0, bank: 0, speed: CRUISE };
+const ctl = { roll: 0, pitch: 0, boost: false };
+const body = new THREE.Object3D();      // plane orientation
+const prevPos = new THREE.Vector3();
+const forward = new THREE.Vector3(0, 0, -1);
+
+let started = false, useCamera = false, invert = false;
+let score = 0, best = 0, crashTimer = 0, frame = 0;
+
+// ---------- Rings ----------
+const ringGeo = new THREE.TorusGeometry(RING_R, 1.3, 10, 48);
+const rings = [];
+const course = { pos: new THREE.Vector3(), heading: 0 };
+for (let i = 0; i < 6; i++) {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xff9900, emissiveIntensity: 0.6, roughness: 0.4 }));
+  scene.add(m); rings.push(m);
+}
+function placeNext(ring) {
+  course.heading += (Math.random() - 0.5) * 0.9;
+  const d = 350 + Math.random() * 250;
+  const p = course.pos.clone();
+  p.x += -Math.sin(course.heading) * d;
+  p.z += -Math.cos(course.heading) * d;
+  const ground = Math.max(heightAt(p.x, p.z), 0);
+  p.y = THREE.MathUtils.clamp(course.pos.y + (Math.random() - 0.5) * 120, ground + 70, 700);
+  ring.position.copy(p);
+  ring.rotation.set(0, course.heading, 0);
+  ring.updateMatrixWorld();
+  course.pos.copy(p);
+}
+function resetCourse() {
+  course.pos.copy(state.pos);
+  course.heading = state.heading;
+  rings.forEach(placeNext);
+}
+resetCourse();
+
+const lp = new THREE.Vector3(), lc = new THREE.Vector3();
+function checkRings() {
+  let nearest = Infinity;
+  for (const r of rings) {
+    nearest = Math.min(nearest, r.position.distanceTo(state.pos));
+    r.worldToLocal(lp.copy(prevPos));
+    r.worldToLocal(lc.copy(state.pos));
+    if (Math.sign(lp.z) !== Math.sign(lc.z)) {
+      const t = lp.z / (lp.z - lc.z);
+      const x = lp.x + (lc.x - lp.x) * t, y = lp.y + (lc.y - lp.y) * t;
+      if (Math.hypot(x, y) < RING_R - 1) {
+        score++; best = Math.max(best, score);
+        beep(660 + Math.min(score, 20) * 30);
+        showMsg('+1', 500);
+        placeNext(r);
+        continue;
+      }
+    }
+    if (r.position.clone().sub(state.pos).dot(forward) < -300) placeNext(r);
+  }
+  if (nearest > 2200) resetCourse();
+}
+
+// ---------- Input: keyboard ----------
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat) return;
+  if (e.code === 'KeyI') { invert = !invert; showMsg(invert ? 'Pitch inverted' : 'Pitch normal', 900); }
+  if (e.code === 'KeyC') { hand.calibrated = false; hand.samples = []; }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+function keyInput() {
+  const has = c => keys.has(c);
+  const roll  = (has('ArrowRight') || has('KeyD') ? 1 : 0) - (has('ArrowLeft') || has('KeyA') ? 1 : 0);
+  const pitch = (has('ArrowUp') || has('KeyW') ? 1 : 0) - (has('ArrowDown') || has('KeyS') ? 1 : 0);
+  const boost = has('ShiftLeft') || has('ShiftRight') || has('Space');
+  return { roll, pitch, boost, active: roll !== 0 || pitch !== 0 || boost };
+}
+
+// ---------- Input: hand tracking ----------
+const hand = { active: false, roll: 0, pitch: 0, boost: false, mode: '', calibrated: false, calibY: 0.5,
+               samples: [], slots: [null, null] };
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const octx = overlay.getContext('2d');
+let landmarker = null, lastVideoTime = -1;
+
+async function startCamera() {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+  video.srcObject = stream;
+  await video.play();
+  overlay.width = video.videoWidth || 640;
+  overlay.height = video.videoHeight || 480;
+
+  const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  const opts = delegate => ({
+    baseOptions: {
+      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+      delegate
+    },
+    runningMode: 'VIDEO', numHands: 2,
+    minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5
+  });
+  try { landmarker = await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
+  catch { landmarker = await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+}
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const deadzone = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d);
+
+function analyzeHand(lm, aspect) {
+  let x = 0, y = 0;
+  for (const i of [0, 5, 9, 13, 17]) { x += lm[i].x; y += lm[i].y; }
+  x /= 5; y /= 5;
+  const palm = dist(lm[0], lm[9]);
+  let tips = 0;
+  for (const i of [8, 12, 16, 20]) tips += dist(lm[i], lm[0]);
+  tips /= 4;
+  const fist = tips / palm < 1.3;
+  const dx = -(lm[9].x - lm[0].x) * aspect, dy = lm[9].y - lm[0].y;
+  return { x: 1 - x, y, fist, tilt: Math.atan2(dx, -dy), lm };
+}
+
+function processHands() {
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now();
+  const list = landmarker.detectForVideo(video, now).landmarks || [];
+  drawHands(list);
+
+  if (!list.length) {
+    hand.active = false;
+    hand.slots = [null, null];
+    hand.samples = [];
+    return;
+  }
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  const info = list.map(lm => analyzeHand(lm, aspect));
+
+  let rollRaw, yAvg, boost;
+  if (info.length >= 2) {
+    info.sort((a, b) => a.x - b.x);
+    const [L, R] = info;
+    rollRaw = Math.atan2(R.y - L.y, (R.x - L.x) * aspect);   // right hand lower → turn right
+    yAvg = (L.y + R.y) / 2;
+    boost = L.fist && R.fist;
+    hand.slots = [L.lm, R.lm];
+    hand.mode = 'Hands: wheel (2)';
+  } else {
+    rollRaw = info[0].tilt;
+    yAvg = info[0].y;
+    boost = info[0].fist;
+    hand.slots = info[0].x < 0.5 ? [info[0].lm, null] : [null, info[0].lm];
+    hand.mode = 'Hands: single';
+  }
+  hand.active = true;
+
+  // Learn the "level" height while the hands are held still
+  if (!hand.calibrated) {
+    hand.roll = hand.pitch = 0;
+    hand.boost = false;
+    hand.mode = 'Calibrating…';
+    hand.samples.push({ t: now, y: yAvg });
+    if (now - hand.samples[0].t < CALIBRATE_MS) { showMsg('Hold your hands still…', 400); return; }
+    const recent = hand.samples.filter(s => now - s.t < CALIBRATE_MS / 2);   // ignore hands still rising
+    hand.calibY = recent.reduce((sum, s) => sum + s.y, 0) / recent.length;
+    hand.calibrated = true;
+    hand.samples = [];
+    showMsg('Ready! Fly!', 900);
+  }
+
+  const lift = hand.calibY - yAvg - LEVEL_TRIM;              // + = hands raised, - = hands lowered
+  const full = lift > 0 ? PITCH_UP_FULL : PITCH_DOWN_FULL;
+  const r = deadzone(THREE.MathUtils.clamp(rollRaw / ROLL_FULL, -1, 1), 0.08);
+  const p = deadzone(THREE.MathUtils.clamp(lift / full, -1, 1), 0.1);
+  hand.roll  += (r - hand.roll) * 0.4;
+  hand.pitch += (p - hand.pitch) * 0.4;
+  hand.boost = boost;
+}
+
+function drawHands(list) {
+  const W = overlay.width, H = overlay.height;
+  octx.clearRect(0, 0, W, H);
+  for (const lm of list) {
+    octx.strokeStyle = '#3cf'; octx.lineWidth = 4;
+    for (const c of HandLandmarker.HAND_CONNECTIONS) {
+      const a = lm[c.start], b = lm[c.end];
+      octx.beginPath(); octx.moveTo(a.x * W, a.y * H); octx.lineTo(b.x * W, b.y * H); octx.stroke();
+    }
+  }
+}
+
+// ---------- Sound / UI helpers ----------
+let actx;
+function beep(f = 880, t = 0.12) {
+  try {
+    actx ??= new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.15, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + t);
+    o.connect(g).connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + t);
+  } catch {}
+}
+const $ = id => document.getElementById(id);
+let msgTimeout;
+function showMsg(text, ms = 1200) {
+  const m = $('msg'); m.textContent = text; m.classList.remove('hidden');
+  clearTimeout(msgTimeout);
+  msgTimeout = setTimeout(() => m.classList.add('hidden'), ms);
+}
+
+// ---------- Crash / respawn ----------
+function crash() {
+  crashTimer = 2;
+  cockpit.visible = false;
+  $('boostTag').style.opacity = 0;
+  boom.position.copy(state.pos); boom.scale.setScalar(1); boom.material.opacity = 1; boom.visible = true;
+  $('flash').style.transition = 'none'; $('flash').style.opacity = 0.6;
+  requestAnimationFrame(() => { $('flash').style.transition = 'opacity 1s'; $('flash').style.opacity = 0; });
+  beep(110, 0.6);
+  showMsg(`Crashed! Score ${score}`, 1800);
+  score = 0;
+}
+function respawn() {
+  state.pos.y = Math.max(heightAt(state.pos.x, state.pos.z), 0) + 220;
+  state.pitch = 0; state.bank = 0; state.speed = CRUISE;
+  cockpit.visible = true; boom.visible = false;
+  resetCourse();
+}
+
+// ---------- Update ----------
+function update(dt) {
+  if (crashTimer > 0) {
+    crashTimer -= dt;
+    boom.scale.setScalar(1 + (2 - crashTimer) * 15);
+    boom.material.opacity = Math.max(crashTimer / 2, 0);
+    if (crashTimer <= 0) respawn();
+    return;
+  }
+
+  const k = keyInput();
+  let src = useCamera ? 'No hands seen → auto-level' : 'Keyboard';
+  ctl.roll = 0; ctl.pitch = 0; ctl.boost = false;
+  if (k.active) { ctl.roll = k.roll; ctl.pitch = k.pitch; ctl.boost = k.boost; src = 'Keyboard'; }
+  else if (hand.active) { ctl.roll = hand.roll; ctl.pitch = hand.pitch; ctl.boost = hand.boost; src = hand.mode; }
+  const pitch = invert ? -ctl.pitch : ctl.pitch;
+
+  const pitchTarget = pitch * (pitch > 0 ? MAX_CLIMB : MAX_DIVE);
+  state.bank  += (ctl.roll * MAX_BANK - state.bank) * (1 - Math.exp(-3.0 * dt));
+  state.pitch += (pitchTarget - state.pitch) * (1 - Math.exp(-2.8 * dt));
+  state.heading -= Math.sin(state.bank) * TURN_RATE * dt;
+  const targetSpeed = Math.max(40, (ctl.boost ? BOOST : CRUISE) - Math.sin(state.pitch) * 40);
+  state.speed += (targetSpeed - state.speed) * (1 - Math.exp(-1.2 * dt));
+
+  body.rotation.set(state.pitch, state.heading, -state.bank, 'YXZ');
+  forward.set(0, 0, -1).applyQuaternion(body.quaternion);
+
+  prevPos.copy(state.pos);
+  state.pos.addScaledVector(forward, state.speed * dt);
+  if (state.pos.y > 900) state.pos.y = 900;
+  prop.rotation.z += dt * (25 + state.speed * 0.4);
+
+  if (Math.abs(state.pos.x - terrain.position.x) > SNAP || Math.abs(state.pos.z - terrain.position.z) > SNAP)
+    updateTerrain(Math.round(state.pos.x / SNAP) * SNAP, Math.round(state.pos.z / SNAP) * SNAP);
+  water.position.set(state.pos.x, 0, state.pos.z);
+
+  const ground = Math.max(heightAt(state.pos.x, state.pos.z), 0);
+  if (state.pos.y < ground + 4) { crash(); return; }
+
+  checkRings();
+
+  const altitude = state.pos.y - ground;
+  if (frame++ % 3 === 0) drawGauges(altitude);
+  $('score').textContent = score;
+  $('best').textContent = best;
+  $('spd').textContent = Math.round(state.speed * 3.6);
+  $('alt').textContent = Math.round(altitude);
+  $('mode').textContent = src + (invert ? ' · inverted' : '');
+  $('boostTag').style.opacity = ctl.boost ? 1 : 0;
+}
+
+// ---------- Camera ----------
+function updateCamera(dt) {
+  if (crashTimer > 0) {
+    // Step outside to watch the explosion
+    const x = state.pos.x + Math.sin(state.heading) * 90, z = state.pos.z + Math.cos(state.heading) * 90;
+    camera.position.set(x, Math.max(state.pos.y + 35, heightAt(x, z) + 15), z);
+    camera.lookAt(state.pos);
+    return;
+  }
+  camera.position.copy(state.pos);
+  camera.quaternion.copy(body.quaternion);
+  const fov = ctl.boost ? 82 : 70;
+  camera.fov += (fov - camera.fov) * (1 - Math.exp(-3 * dt));
+  camera.updateProjectionMatrix();
+
+  const shake = ctl.boost ? 0.003 : 0.0006;
+  cockpit.position.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0);
+}
+
+function updateClouds() {
+  for (const c of clouds) {
+    const dx = c.position.x - state.pos.x, dz = c.position.z - state.pos.z;
+    if (dx * dx + dz * dz > 2600 * 2600) {
+      const a = state.heading + (Math.random() - 0.5) * 1.6, d = 2000 + Math.random() * 500;
+      c.position.x = state.pos.x - Math.sin(a) * d;
+      c.position.z = state.pos.z - Math.cos(a) * d;
+    }
+  }
+}
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = cockpitCam.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  cockpitCam.updateProjectionMatrix();
+  shell.scale.x = THREE.MathUtils.clamp(camera.aspect / 1.78, 0.5, 1.5);   // fit the windows to the screen
+}
+addEventListener('resize', resize);
+resize();
+drawGauges(200);
+
+// ---------- Main loop ----------
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (useCamera && started) processHands();
+  if (started) update(dt);
+  updatePilotHands(dt);
+  updateCamera(dt);
+  updateClouds();
+  renderer.clear();
+  renderer.render(scene, camera);
+  renderer.clearDepth();
+  renderer.render(cockpitScene, cockpitCam);
+}
+loop();
+
+// ---------- Start screen ----------
+function begin() {
+  $('start').style.display = 'none';
+  started = true;
+  showMsg(useCamera ? 'Hold your hands up like a wheel' : 'Arrows / WASD to fly', 2200);
+}
+$('btnKey').onclick = () => { useCamera = false; begin(); };
+$('btnCam').onclick = async () => {
+  $('btnCam').disabled = $('btnKey').disabled = true;
+  $('btnCam').textContent = 'Loading hand model…';
+  try {
+    await startCamera();
+    useCamera = true;
+    $('cam').style.display = 'block';
+    begin();
+  } catch (e) {
+    console.error(e);
+    $('err').textContent = 'Camera / model failed: ' + (e.message || e) + '. Use localhost or HTTPS, or try keyboard.';
+    $('btnCam').textContent = 'Start with hand control';
+    $('btnCam').disabled = $('btnKey').disabled = false;
+  }
+};
+</script>
+</body>
+</html>
