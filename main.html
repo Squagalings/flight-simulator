@@ -1,37 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Hand Flight – First Person</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Flight</title>
 <style>
-  html, body { margin:0; height:100%; overflow:hidden; background:#000; font-family:system-ui, -apple-system, sans-serif; color:#fff; }
-  #game { display:block; }
-  .dim { opacity:.7; font-size:12px; }
-  #hud { position:fixed; top:16px; left:16px; font-size:14px; line-height:1.7; background:rgba(0,20,40,.45);
-         padding:10px 16px; border-radius:12px; pointer-events:none; min-width:170px; }
-  #hud b { font-size:22px; }
-  #cam { position:fixed; right:16px; top:16px; width:160px; height:120px; border-radius:12px; overflow:hidden;
-         border:2px solid rgba(255,255,255,.6); display:none; background:#111; }
-  #cam video, #cam canvas { position:absolute; inset:0; width:100%; height:100%; transform:scaleX(-1); object-fit:fill; }
-  #boostTag { position:fixed; left:0; right:0; top:20px; text-align:center; font-weight:800; font-size:22px; letter-spacing:5px;
-              color:#ffb020; opacity:0; transition:opacity .15s; pointer-events:none; text-shadow:0 2px 8px #000; }
-  #msg { position:fixed; top:28%; left:0; right:0; text-align:center; font-size:38px; font-weight:800;
-         text-shadow:0 3px 12px rgba(0,0,0,.5); pointer-events:none; transition:opacity .3s; }
-  .hidden { opacity:0; }
-  #flash { position:fixed; inset:0; background:#ff4020; opacity:0; pointer-events:none; }
-  #start { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
-           background:linear-gradient(180deg, rgba(10,40,80,.75), rgba(0,0,0,.75)); }
-  .card { max-width:460px; padding:30px 34px; background:rgba(20,40,60,.75); border:1px solid rgba(255,255,255,.2);
-          border-radius:18px; text-align:center; }
-  .card h1 { margin:0 0 8px; font-size:36px; }
-  .card p { line-height:1.5; opacity:.9; }
-  .card ul { text-align:left; line-height:1.7; padding-left:20px; }
-  button { font:inherit; font-weight:700; font-size:16px; padding:12px 22px; margin:6px; border-radius:10px; border:none;
-           background:#ffb020; color:#1a1200; cursor:pointer; }
-  button.secondary { background:rgba(255,255,255,.15); color:#fff; }
-  button:disabled { opacity:.5; cursor:wait; }
-  #err { color:#ff8a7a; min-height:1em; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd3ff; color: #fff; font-family: system-ui, sans-serif; }
+  canvas#game { display: block; }
+  #hud { position: fixed; top: 16px; left: 16px; padding: 10px 16px; border-radius: 12px; background: rgba(0,20,40,.5); line-height: 1.6; white-space: pre-line; pointer-events: none; }
+  #cam { position: fixed; top: 16px; right: 16px; width: 180px; height: 135px; border: 2px solid #fff; border-radius: 12px; overflow: hidden; display: none; }
+  #cam > * { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+  #msg { position: fixed; top: 26%; left: 0; right: 0; text-align: center; font-size: 36px; font-weight: 800; text-shadow: 0 2px 10px #0008; pointer-events: none; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10,30,55,.6); }
+  .card { max-width: 440px; margin: 16px; padding: 28px 32px; border-radius: 18px; background: #21364d; text-align: center; line-height: 1.6; }
+  .card h1 { margin: 0; font-size: 38px; }
+  button { margin: 6px; padding: 12px 20px; border: 0; border-radius: 10px; font: 700 16px system-ui, sans-serif; background: #ffc928; color: #2b2f35; cursor: pointer; }
+  button.plain { background: #fff; }
+  button:disabled { opacity: .6; cursor: wait; }
+  #err { color: #ffb3a8; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -39,740 +25,879 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-
-<div id="hud">
-  <div>Score <b id="score">0</b> &nbsp;<span class="dim">best <span id="best">0</span></span></div>
-  <div>Speed <span id="spd">0</span> km/h</div>
-  <div>Altitude <span id="alt">0</span> m</div>
-  <div id="mode" class="dim">—</div>
-</div>
-<div id="boostTag">BOOST</div>
-
-<div id="cam">
-  <video id="video" playsinline muted></video>
-  <canvas id="overlay" width="640" height="480"></canvas>
-</div>
-
-<div id="msg" class="hidden"></div>
-<div id="flash"></div>
-
-<div id="start">
-  <div class="card">
-    <h1>✈ Hand Flight</h1>
-    <p>Fly from the cockpit. Hold your hands up like you're gripping a steering wheel.</p>
-    <ul>
-      <li><b>Tilt</b> hands → bank &amp; turn</li>
-      <li><b>Raise / lower</b> hands → climb / dive</li>
-      <li><b>Fists</b> → boost</li>
-      <li>Fly through the <b style="color:#ffd23f">gold rings</b></li>
-    </ul>
-    <button id="btnCam">Start with hand control</button>
-    <button id="btnKey" class="secondary">Keyboard only</button>
-    <p class="dim">Keys: arrows/WASD, Shift = boost, C = recalibrate, I = invert pitch</p>
-    <p id="err"></p>
-  </div>
-</div>
+<div id="hud"></div>
+<div id="cam"><video id="video" playsinline muted></video><canvas id="dots"></canvas></div>
+<div id="msg"></div>
+<div id="start"><div class="card">
+  <h1>Hand Flight</h1>
+  <p>Hold your hands up like a steering wheel. Tilt to turn, raise to climb, lower to dive, and make fists to boost.</p>
+  <button id="btnCam">Start with hand control</button>
+  <button id="btnKey" class="plain">Use the keyboard</button>
+  <p>Keys: arrows or WASD, Shift = boost, C = recalibrate, I = invert pitch, P = add a photo</p>
+  <p id="err"></p>
+</div></div>
 
 <script type="module">
 import * as THREE from 'three';
-import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 
-// ---------- Tunables ----------
-const MAX_BANK        = 1.0;    // rad
-const MAX_CLIMB       = 0.65;   // rad (~37°) steepest climb
-const MAX_DIVE        = 1.1;    // rad (~63°) steepest dive: raise for an even steeper dive
-const PITCH_UP_FULL   = 0.22;   // how far hands rise for full climb
-const PITCH_DOWN_FULL = 0.14;   // how far hands drop for full dive: lower = more sensitive
-const LEVEL_TRIM      = 0;      // try 0.02 if it still drifts up, -0.02 if it drifts down
-const CALIBRATE_MS    = 1500;   // how long to hold still at the start
-const TURN_RATE       = 0.95;   // rad/s at full bank
-const CRUISE          = 80;     // m/s
-const BOOST           = 150;    // m/s
-const RING_R          = 22;     // m
-const ROLL_FULL       = 0.6;    // hand tilt (rad) for full bank
-const GRIP_SNAP       = 0.6;    // 0 = hands float freely, 1 = hands locked to the yoke
+// ---------- Settings you can change ----------
+const MAX_BANK = 57, MAX_CLIMB = 37, MAX_DIVE = 63;   // degrees
+const TURN_RATE = 54;                                 // degrees per second
+const CRUISE = 80, BOOST = 150;                       // metres per second
+const HAND_UP = 0.22, HAND_DOWN = 0.14;               // hand travel for full climb / dive
+const HAND_TILT = 0.6;                                // hand tilt for a full turn
+const RING_RADIUS = 22;
+const SKY = '#9fd3ff';
+const SKIN = '#d6baa7', SLEEVE = '#ed8fca', CUFF = '#f0b9e1';
+const LOOSE = .012;                                   // extra fabric near the wrist
+const DETAIL = .0025;                                 // smaller = smoother hands, slower to load
+const SALUTE_TIME = 0.9, CHEER_TIME = 1.0;            // seconds
+const CHEER_HANDS = [1];                              // [1] right, [-1] left, [-1, 1] both
+const WRIST_TILT = 20, WRIST_TURN = 15;               // degrees
 
-// ---------- Renderer / scenes ----------
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.autoClear = false;
+// Your own stickers: put the pictures in a "stickers" folder next to this file
+const MY_STICKERS = [
+  { file: 'dog.png', size: .12, x: .55, y: .62, tilt: 10, on: 'window' },
+];
 
+// Small helpers
+const { sin, cos, abs, min, max, hypot, exp, sqrt, atan2, PI, random } = Math;
+const rad = d => d * PI / 180, deg = r => r * 180 / PI;
+const between = (a, b) => a + random() * (b - a);
+const clamp = (v, a, b) => max(a, min(b, v));
+const ease = (rate, dt) => 1 - exp(-rate * dt);
+const now = () => performance.now() / 1000;
+const $ = id => document.getElementById(id);
+const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+
+// Scene
+THREE.ColorManagement.enabled = false;
+const renderer = new THREE.WebGLRenderer({ canvas: $('game'), antialias: true });
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.setPixelRatio(min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-const SKY = 0x9fd3ff;
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.Fog(SKY, 500, 2300);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 3200);
+scene.fog = new THREE.Fog(SKY, 500, 1750);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 2600);
+const player = new THREE.Group(), cockpit = new THREE.Group();
+scene.add(player);
+player.add(cockpit, camera);
 
-scene.add(new THREE.HemisphereLight(0xdff1ff, 0x4a6a3a, 1.6));
-const sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
-sun.position.set(300, 500, 200);
-scene.add(sun);
+const ROOM_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+const WORLD_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
-// The cockpit is drawn on top of the world with its own camera
-const cockpitScene = new THREE.Scene();
-const cockpitCam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.02, 20);
-cockpitScene.add(new THREE.HemisphereLight(0xe8f4ff, 0x554a40, 1.5));
-const cabinSun = new THREE.DirectionalLight(0xfff0d8, 1.8);
-cabinSun.position.set(0.8, 2, 0.8);
-cockpitScene.add(cabinSun);
-
-// ---------- Terrain (infinite, recentered) ----------
-function heightAt(x, z) {
-  let h = 0;
-  h += Math.sin(x * 0.0011) * Math.cos(z * 0.0009) * 140;
-  h += Math.sin(x * 0.0031 + 1.7) * Math.sin(z * 0.0027 + 0.4) * 60;
-  h += Math.sin((x + z) * 0.0063 + 2.3) * Math.cos((x - z) * 0.0057) * 22;
-  h += Math.sin(x * 0.017) * Math.cos(z * 0.015) * 6;
-  return h + 40;
+// The game uses +z as "forward". Three.js uses -z, so put() and toMesh() flip it.
+function put(thing, [x, y, z], [rx, ry, rz] = [0, 0, 0]) {
+  thing.position.set(x, y, -z);
+  thing.rotation.set(-rad(rx), -rad(ry), -rad(rz), 'YXZ');
+  return thing;
+}
+function toMesh(v, t, c, material) {
+  const flipped = new Float32Array(v);
+  for (let i = 2; i < flipped.length; i += 3) flipped[i] = -flipped[i];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(flipped, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(c).map(x => clamp(x, 0, 1)), 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(t), 1));
+  return new THREE.Mesh(geo, material);
 }
 
-const TERRAIN_SIZE = 6000, SEG = 180, SNAP = 400;
-const tGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, SEG, SEG);
-tGeo.rotateX(-Math.PI / 2);
-const baseXZ = tGeo.attributes.position.array.slice();
-tGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(tGeo.attributes.position.count * 3), 3));
-const terrain = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
-terrain.frustumCulled = false;
-scene.add(terrain);
-
-const C_SAND = new THREE.Color(0xd8c98a), C_GRASS = new THREE.Color(0x4f8f3a), C_FOREST = new THREE.Color(0x3d6b2f),
-      C_ROCK = new THREE.Color(0x7a6f66), C_SNOW = new THREE.Color(0xf2f4f7);
-
-function updateTerrain(cx, cz) {
-  terrain.position.set(cx, 0, cz);
-  const pos = tGeo.attributes.position.array, col = tGeo.attributes.color.array;
-  for (let i = 0; i < pos.length; i += 3) {
-    const h = heightAt(baseXZ[i] + cx, baseXZ[i + 2] + cz);
-    pos[i + 1] = h;
-    const c = h < 4 ? C_SAND : h < 70 ? C_GRASS : h < 150 ? C_FOREST : h < 220 ? C_ROCK : C_SNOW;
-    col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
-  }
-  tGeo.attributes.position.needsUpdate = true;
-  tGeo.attributes.color.needsUpdate = true;
-  tGeo.computeVertexNormals();
+// 3D shape toolkit
+const LIGHT = [0.4, 0.8, -0.45];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => { const l = hypot(...a) || 1; return a.map(x => x / l); };
+const turnBy = (m, p) => m.map(row => dot(row, p));
+const times = (a, b) => a.map(row => [0, 1, 2].map(i => row[0] * b[0][i] + row[1] * b[1][i] + row[2] * b[2][i]));
+function rotation(x, y, z) {
+  const [cx, sx, cy, sy, cz, sz] = [x, y, z].flatMap(a => [cos(rad(a)), sin(rad(a))]);
+  return times(times([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]], [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]),
+               [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]);
 }
-updateTerrain(0, 0);
-
-const water = new THREE.Mesh(
-  new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2),
-  new THREE.MeshStandardMaterial({ color: 0x2f7fb8, roughness: 0.25, metalness: 0.1 })
-);
-scene.add(water);
-
-// ---------- Clouds ----------
-const clouds = [];
-const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
-const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true, transparent: true, opacity: 0.92 });
-for (let i = 0; i < 70; i++) {
-  const g = new THREE.Group();
-  const n = 3 + Math.floor(Math.random() * 4);
-  for (let j = 0; j < n; j++) {
-    const m = new THREE.Mesh(cloudGeo, cloudMat);
-    m.position.set((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 30);
-    m.scale.setScalar(15 + Math.random() * 20);
-    g.add(m);
-  }
-  g.position.set((Math.random() - 0.5) * 5000, 340 + Math.random() * 250, (Math.random() - 0.5) * 5000);
-  scene.add(g);
-  clouds.push(g);
-}
-
-const boom = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2),
-  new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true }));
-boom.visible = false;
-scene.add(boom);
-
-// ---------- Cockpit ----------
-const mat = (color, roughness = 0.7, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
-const M_SHELL = mat(0x59636c, 0.85), M_DASH = mat(0x24282d, 0.9), M_BLACK = mat(0x14161a, 0.5),
-      M_METAL = mat(0x8d959c, 0.35, 0.6), M_RED = mat(0xe8452c, 0.5);
-
-const cockpit = new THREE.Group();
-cockpitScene.add(cockpit);
-
-function roundedPath(path, coords, r) {
-  const pts = coords.map(c => new THREE.Vector2(c[0], c[1]));
-  pts.forEach((p, i) => {
-    const prev = pts[(i + pts.length - 1) % pts.length], next = pts[(i + 1) % pts.length];
-    const a = prev.clone().sub(p).setLength(r).add(p);
-    const b = next.clone().sub(p).setLength(r).add(p);
-    if (i === 0) path.moveTo(a.x, a.y); else path.lineTo(a.x, a.y);
-    path.quadraticCurveTo(p.x, p.y, b.x, b.y);
-  });
-  path.closePath();
-  return path;
-}
-
-// Cabin wall with a windshield and two side windows cut out
-const wall = new THREE.Shape();
-wall.moveTo(-5, -3); wall.lineTo(5, -3); wall.lineTo(5, 3); wall.lineTo(-5, 3); wall.closePath();
-wall.holes.push(
-  roundedPath(new THREE.Path(), [[-0.86, -0.24], [0.86, -0.24], [0.70, 0.54], [-0.70, 0.54]], 0.09),
-  roundedPath(new THREE.Path(), [[0.96, -0.20], [1.75, -0.20], [1.75, 0.50], [0.81, 0.50]], 0.08),
-  roundedPath(new THREE.Path(), [[-0.96, -0.20], [-1.75, -0.20], [-1.75, 0.50], [-0.81, 0.50]], 0.08)
-);
-const shell = new THREE.Mesh(
-  new THREE.ExtrudeGeometry(wall, { depth: 0.06, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }),
-  M_SHELL
-);
-shell.position.z = -1.08;
-cockpit.add(shell);
-
-const dash = new THREE.Mesh(new THREE.BoxGeometry(6, 0.6, 0.3), M_DASH);
-dash.position.set(0, -0.55, -0.95);
-cockpit.add(dash);
-
-// Engine nose and propeller seen through the windshield
-const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), M_RED);
-nose.scale.set(0.7, 0.35, 1.2);
-nose.position.set(0, -0.75, -2.6);
-cockpit.add(nose);
-const prop = new THREE.Group();
-prop.position.set(0, -0.75, -3.9);
-prop.add(new THREE.Mesh(new THREE.CircleGeometry(1.25, 40),
-  new THREE.MeshBasicMaterial({ color: 0x333333, transparent: true, opacity: 0.07, depthWrite: false })));
-prop.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.5, 0.02),
-  new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.25, depthWrite: false })));
-cockpit.add(prop);
-
-// Working instruments
-const gCanvas = document.createElement('canvas');
-gCanvas.width = 768; gCanvas.height = 256;
-const gctx = gCanvas.getContext('2d');
-const gTex = new THREE.CanvasTexture(gCanvas);
-gTex.colorSpace = THREE.SRGBColorSpace;
-const gauges = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.14),
-  new THREE.MeshBasicMaterial({ map: gTex, transparent: true }));
-gauges.position.set(0, -0.345, -0.79);
-cockpit.add(gauges);
-
-function drawDial(cx, label, value, frac) {
-  gctx.save();
-  gctx.translate(cx, 128);
-  gctx.fillStyle = '#0b0d10'; gctx.strokeStyle = '#8d959c'; gctx.lineWidth = 8;
-  gctx.beginPath(); gctx.arc(0, 0, 112, 0, Math.PI * 2); gctx.fill(); gctx.stroke();
-  const ang = f => (135 + 270 * f) * Math.PI / 180;
-  gctx.strokeStyle = '#fff'; gctx.lineWidth = 4;
-  for (let i = 0; i <= 10; i++) {
-    const a = ang(i / 10);
-    gctx.beginPath();
-    gctx.moveTo(Math.cos(a) * 86, Math.sin(a) * 86);
-    gctx.lineTo(Math.cos(a) * 102, Math.sin(a) * 102);
-    gctx.stroke();
-  }
-  gctx.fillStyle = '#fff'; gctx.textAlign = 'center';
-  gctx.font = 'bold 22px sans-serif'; gctx.fillText(label, 0, -34);
-  gctx.font = 'bold 34px sans-serif'; gctx.fillText(value, 0, 68);
-  const a = ang(THREE.MathUtils.clamp(frac, 0, 1));
-  gctx.strokeStyle = '#ffb020'; gctx.lineWidth = 8;
-  gctx.beginPath(); gctx.moveTo(0, 0); gctx.lineTo(Math.cos(a) * 82, Math.sin(a) * 82); gctx.stroke();
-  gctx.restore();
-}
-
-function drawGauges(altitude) {
-  gctx.clearRect(0, 0, 768, 256);
-  const kmh = Math.round(state.speed * 3.6);
-  drawDial(128, 'KM/H', kmh, kmh / 700);
-  drawDial(640, 'ALT M', Math.round(altitude), altitude / 900);
-  // Artificial horizon
-  gctx.save();
-  gctx.translate(384, 128);
-  gctx.beginPath(); gctx.arc(0, 0, 112, 0, Math.PI * 2);
-  gctx.save();
-  gctx.clip();
-  gctx.rotate(-state.bank);
-  const y = state.pitch * 130;
-  gctx.fillStyle = '#3d9be0'; gctx.fillRect(-300, -400, 600, 400 + y);
-  gctx.fillStyle = '#8a5a2b'; gctx.fillRect(-300, y, 600, 400);
-  gctx.fillStyle = '#fff'; gctx.fillRect(-300, y - 2, 600, 4);
-  gctx.restore();
-  gctx.strokeStyle = '#8d959c'; gctx.lineWidth = 8; gctx.stroke();
-  gctx.fillStyle = '#ffb020';
-  gctx.fillRect(-66, -4, 44, 8); gctx.fillRect(22, -4, 44, 8); gctx.fillRect(-5, -5, 10, 10);
-  gctx.restore();
-  gTex.needsUpdate = true;
-}
-
-// Yoke (steering wheel)
-const YOKE_Y = -0.31, YOKE_Z = -0.62;
-const yoke = new THREE.Group();
-yoke.position.set(0, YOKE_Y, YOKE_Z);
-cockpit.add(yoke);
-const yokeBar = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.028, 0.026), M_BLACK);
-yokeBar.position.y = -0.05;
-const yokeHub = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.036), M_BLACK);
-yokeHub.position.y = -0.05;
-const column = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.32, 14), M_METAL);
-column.rotation.x = Math.PI / 2;
-column.position.set(0, -0.05, -0.17);
-yoke.add(yokeBar, yokeHub, column);
-const GRIPS = [new THREE.Vector3(-0.17, 0.015, 0), new THREE.Vector3(0.17, 0.015, 0)];
-for (const p of GRIPS) {
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.015, 0.13, 14), M_BLACK);
-  grip.position.copy(p);
-  yoke.add(grip);
-}
-
-// ---------- Pilot hands (21 joints each, same layout as the hand tracker) ----------
-const UP = new THREE.Vector3(0, 1, 0);
-const M_SKIN = mat(0xd9a07a, 0.75), M_SLEEVE = mat(0x2d4a38, 0.95), M_CUFF = mat(0x1d3024, 0.95);
-const unitSphere = new THREE.SphereGeometry(1, 12, 10);
-const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 12);
-const sleeveGeo = new THREE.CylinderGeometry(1.5, 1, 1, 16);
-const JOINT_R = [0.019, 0.015, 0.013, 0.011, 0.009];
-for (let f = 0; f < 4; f++) JOINT_R.push(0.0125, 0.0102, 0.0092, 0.0082);
-const BONES = [[0,1],[1,2],[2,3],[3,4],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],
-               [17,18],[18,19],[19,20],[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17],[1,5],[2,5]];
-
-// Resting pose: right hand wrapped around a grip (mirrored for the left hand)
-const REST = [[0.035,-0.03,0.085],[0.015,0.015,0.06],[-0.005,0.035,0.035],[-0.02,0.04,0.01],[-0.025,0.035,-0.012]];
-for (const y of [0.032, 0.011, -0.010, -0.031])
-  REST.push([0.035, y, 0], [0.016, y, -0.034], [-0.014, y, -0.03], [-0.02, y, -0.008]);
-
-function makeHand() {
-  const group = new THREE.Group();
-  const joints = JOINT_R.map(r => {
-    const m = new THREE.Mesh(unitSphere, M_SKIN);
-    m.scale.setScalar(r);
-    group.add(m);
-    return m;
-  });
-  const bones = BONES.map(() => { const m = new THREE.Mesh(unitCyl, M_SKIN); group.add(m); return m; });
-  const sleeve = new THREE.Mesh(sleeveGeo, M_SLEEVE);
-  const cuff = new THREE.Mesh(unitCyl, M_CUFF);
-  group.add(sleeve, cuff);
-  cockpit.add(group);
-  return { joints, bones, sleeve, cuff, cur: JOINT_R.map(() => new THREE.Vector3()), ready: false, scale: 0 };
-}
-const pilotHands = [makeHand(), makeHand()];
-
-const tmpDir = new THREE.Vector3();
-function placeBone(mesh, a, b, r) {
-  tmpDir.subVectors(b, a);
-  const len = Math.max(tmpDir.length(), 1e-5);
-  mesh.position.addVectors(a, b).multiplyScalar(0.5);
-  mesh.scale.set(r, len, r);
-  mesh.quaternion.setFromUnitVectors(UP, tmpDir.divideScalar(len));
-}
-
-const gripPos = new THREE.Vector3(), jointT = new THREE.Vector3(), elbow = new THREE.Vector3(),
-      armA = new THREE.Vector3(), armB = new THREE.Vector3();
-
-function updatePilotHands(dt) {
-  const ease = 1 - Math.exp(-10 * dt);
-  yoke.rotation.z += (-ctl.roll * 0.9 - yoke.rotation.z) * ease;
-  yoke.position.y += (YOKE_Y + ctl.pitch * 0.03 - yoke.position.y) * ease;
-  yoke.position.z += (YOKE_Z + ctl.pitch * 0.05 - yoke.position.z) * ease;
-
-  const follow = 1 - Math.exp(-18 * dt);
-  const asp = (video.videoWidth || 640) / (video.videoHeight || 480);
-
-  for (let s = 0; s < 2; s++) {
-    const h = pilotHands[s], side = s ? 1 : -1;
-    gripPos.copy(GRIPS[s]).applyQuaternion(yoke.quaternion).add(yoke.position);
-    const lm = useCamera && hand.active ? hand.slots[s] : null;
-
-    let cx = 0, cy = 0, cz = 0, px = 0, py = 0, pz = 0;
-    if (lm) {
-      for (const i of [0, 5, 9, 13, 17]) { cx += lm[i].x / 5; cy += lm[i].y / 5; cz += lm[i].z / 5; }
-      // Keep the on-screen hand a steady size however close you are to the webcam
-      const palm = Math.hypot((lm[9].x - lm[0].x) * asp, lm[9].y - lm[0].y, (lm[9].z - lm[0].z) * asp);
-      const want = 0.09 / Math.max(palm, 0.03);
-      h.scale = h.scale ? h.scale + (want - h.scale) * 0.2 : want;
-      const level = hand.calibrated ? hand.calibY : cy;
-      px = (0.5 - cx) * asp * 0.75;
-      py = THREE.MathUtils.clamp(YOKE_Y - (cy - level) * 0.6, -0.42, 0.1);
-      px += (gripPos.x - px) * GRIP_SNAP;
-      py += (gripPos.y - py) * GRIP_SNAP;
-      pz = gripPos.z + 0.03;
-    }
-
-    for (let i = 0; i < 21; i++) {
-      if (lm) {
-        jointT.set(px - (lm[i].x - cx) * asp * h.scale,
-                   py - (lm[i].y - cy) * h.scale,
-                   pz + (lm[i].z - cz) * asp * h.scale);
-      } else {
-        jointT.set(REST[i][0] * side, REST[i][1], REST[i][2]).applyQuaternion(yoke.quaternion).add(gripPos);
+// Spin a list of [radius, height] points around the vertical axis
+function lathe(profile, seg = 20, start = 0, stop = 360, centre = null) {
+  const v = [], n = [], t = [];
+  for (let k = 0; k < profile.length - 1; k++) {
+    const [r1, y1] = profile[k], [r2, y2] = profile[k + 1], base = v.length;
+    for (const [r, y] of [profile[k], profile[k + 1]]) {
+      const [nr, ny] = centre === null ? [y2 - y1, r1 - r2] : [r - centre, y];
+      for (let i = 0; i <= seg; i++) {
+        const a = rad(start + (stop - start) * i / seg), sx = sin(a), sz = -cos(a);
+        v.push([sx * r, y, sz * r]);
+        n.push([sx * nr, ny, sz * nr]);
       }
-      if (h.ready) h.cur[i].lerp(jointT, follow); else h.cur[i].copy(jointT);
-      h.joints[i].position.copy(h.cur[i]);
     }
-    h.ready = true;
+    for (let i = 0; i < seg; i++) {
+      const a = base + i, b = a + seg + 1;
+      t.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  return { v, n, t };
+}
+function torus(R, r, start = 0, stop = 360, seg = 40) {
+  const circle = Array.from({ length: 9 }, (_, i) => [R + r * cos(i * PI / 4), r * sin(i * PI / 4)]);
+  return lathe(circle, seg, start, stop, R);
+}
+function makeBox() {
+  const v = [], n = [], t = [];
+  for (let axis = 0; axis < 3; axis++) for (const sign of [-1, 1]) {
+    const base = v.length;
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const p = [0, 0, 0], q = [0, 0, 0];
+      p[axis] = sign / 2; p[(axis + 1) % 3] = a / 2; p[(axis + 2) % 3] = b / 2; q[axis] = sign;
+      v.push(p); n.push(q);
+    }
+    t.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  return { v, n, t };
+}
+const BOX = makeBox();
+const BALL = lathe(Array.from({ length: 11 }, (_, i) => { const a = -PI / 2 + PI * i / 10; return [cos(a), sin(a)]; }), 20, 0, 360, 0);
+const CYL = lathe([[0, -.5], [1, -.5], [1, .5], [0, .5]]);
+const CONE = lathe([[0, -.5], [1, -.5], [0, .5]]);
+const FRONT = [-90, 0, 0];                            // turns a disc to face the pilot
 
-    BONES.forEach(([a, b], i) => placeBone(h.bones[i], h.cur[a], h.cur[b], Math.min(JOINT_R[a], JOINT_R[b]) * 0.98));
-
-    elbow.set(side * 0.32, -0.5, -0.15);
-    tmpDir.subVectors(elbow, h.cur[0]).normalize();
-    armA.copy(h.cur[0]).addScaledVector(tmpDir, 0.015);
-    armB.copy(h.cur[0]).addScaledVector(tmpDir, 0.045);
-    placeBone(h.cuff, armA, armB, 0.031);
-    placeBone(h.sleeve, armB, elbow, 0.029);
+// Collects many coloured shapes into one fast 3D model
+class Model {
+  v = []; t = []; c = [];
+  add(shape, colour, pos, scale = 1, { rot = [0, 0, 0], matrix = rotation(...rot), glow = false } = {}) {
+    const size = typeof scale === 'number' ? [scale, scale, scale] : scale, base = this.v.length / 3, paint = rgb(colour);
+    shape.v.forEach((p, i) => {
+      const q = turnBy(matrix, [p[0] * size[0], p[1] * size[1], p[2] * size[2]]);
+      const m = unit(turnBy(matrix, shape.n[i].map((x, j) => x / size[j])));
+      const shade = glow ? 1 : .72 + .38 * dot(m, LIGHT);
+      this.v.push(q[0] + pos[0], q[1] + pos[1], q[2] + pos[2]);
+      this.c.push(paint[0] * shade, paint[1] * shade, paint[2] * shade);
+    });
+    for (const i of shape.t) this.t.push(i + base);
+    return this;
+  }
+  rod(a, b, radius, colour) {
+    const line = sub(b, a), length = hypot(...line) || 1e-6, up = line.map(x => x / length);
+    const side = unit(cross(up, abs(up[1]) > .9 ? [1, 0, 0] : [0, 1, 0])), out = cross(side, up);
+    const matrix = [0, 1, 2].map(i => [side[i], up[i], out[i]]);
+    return this.add(CYL, colour, a.map((x, i) => (x + b[i]) / 2), [radius, length, radius], { matrix });
+  }
+  build(parent, pos = [0, 0, 0], rot = [0, 0, 0], material = ROOM_MAT) {
+    const mesh = put(toMesh(this.v, this.t, this.c, material), pos, rot);
+    parent.add(mesh);
+    return mesh;
   }
 }
 
-// ---------- Flight state ----------
-const state = { pos: new THREE.Vector3(0, 260, 0), heading: 0, pitch: 0, bank: 0, speed: CRUISE };
-const ctl = { roll: 0, pitch: 0, boost: false };
-const body = new THREE.Object3D();      // plane orientation
-const prevPos = new THREE.Vector3();
-const forward = new THREE.Vector3(0, 0, -1);
+// Landscape
+const height = (x, z) => sin(x * .0011) * cos(z * .0009) * 140 + sin(x * .0031 + 1.7) * sin(z * .0027 + .4) * 60
+  + sin((x + z) * .0063 + 2.3) * cos((x - z) * .0057) * 22 + sin(x * .017) * cos(z * .015) * 6 + 40;
+const groundAt = (x, z) => max(height(x, z), 0);
+const TILE = 600, CELLS = 24, VIEW = 3, tiles = new Map();
+const LAYERS = [[4, '#d8c98a'], [70, '#4f8f3a'], [150, '#3d6b2f'], [220, '#7a6f66'], [Infinity, '#f2f4f7']].map(([h, c]) => [h, rgb(c)]);
 
-let started = false, useCamera = false, invert = false;
-let score = 0, best = 0, crashTimer = 0, frame = 0;
-
-// ---------- Rings ----------
-const ringGeo = new THREE.TorusGeometry(RING_R, 1.3, 10, 48);
-const rings = [];
-const course = { pos: new THREE.Vector3(), heading: 0 };
-for (let i = 0; i < 6; i++) {
-  const m = new THREE.Mesh(ringGeo, new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0xff9900, emissiveIntensity: 0.6, roughness: 0.4 }));
-  scene.add(m); rings.push(m);
+function makeTile(tx, tz) {
+  const v = [], t = [], c = [], row = CELLS + 1;
+  for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) {
+    const lx = i * TILE / CELLS, lz = j * TILE / CELLS, x = lx + tx * TILE, z = lz + tz * TILE, h = height(x, z);
+    const n = unit([height(x - 4, z) - height(x + 4, z), 8, height(x, z - 4) - height(x, z + 4)]);
+    const shade = .55 + .55 * clamp(dot(n, [.55, .75, .35]), 0, 1), paint = LAYERS.find(l => h < l[0])[1];
+    v.push(lx, h, lz);
+    c.push(paint[0] * shade, paint[1] * shade, paint[2] * shade);
+    if (i < CELLS && j < CELLS) { const a = j * row + i; t.push(a, a + row, a + 1, a + 1, a + row, a + row + 1); }
+  }
+  const mesh = put(toMesh(v, t, c, WORLD_MAT), [tx * TILE, 0, tz * TILE]);
+  scene.add(mesh);
+  return { mesh, tx, tz };
 }
-function placeNext(ring) {
-  course.heading += (Math.random() - 0.5) * 0.9;
-  const d = 350 + Math.random() * 250;
-  const p = course.pos.clone();
-  p.x += -Math.sin(course.heading) * d;
-  p.z += -Math.cos(course.heading) * d;
-  const ground = Math.max(heightAt(p.x, p.z), 0);
-  p.y = THREE.MathUtils.clamp(course.pos.y + (Math.random() - 0.5) * 120, ground + 70, 700);
-  ring.position.copy(p);
-  ring.rotation.set(0, course.heading, 0);
-  ring.updateMatrixWorld();
-  course.pos.copy(p);
+function updateTiles(limit = 1) {
+  const cx = Math.floor(game.x / TILE), cz = Math.floor(game.z / TILE), missing = [];
+  for (const [key, tile] of tiles) if (max(abs(tile.tx - cx), abs(tile.tz - cz)) > VIEW + 1) {
+    scene.remove(tile.mesh); tile.mesh.geometry.dispose(); tiles.delete(key);
+  }
+  for (let i = -VIEW; i <= VIEW; i++) for (let j = -VIEW; j <= VIEW; j++)
+    if (!tiles.has(`${cx + i},${cz + j}`)) missing.push([abs(i) + abs(j), cx + i, cz + j]);
+  missing.sort((a, b) => a[0] - b[0]);
+  for (const [, x, z] of missing.slice(0, limit)) tiles.set(`${x},${z}`, makeTile(x, z));
+}
+const water = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color: '#2f7fb8' }));
+scene.add(water);
+const clouds = Array.from({ length: 35 }, () => {
+  const puff = new Model(), count = 3 + Math.floor(random() * 4);
+  for (let i = 0; i < count; i++) puff.add(BALL, '#ffffff', [between(-32, 32), between(-6, 6), between(-16, 16)], between(15, 32));
+  return puff.build(scene, [between(-1700, 1700), between(380, 640), between(-1700, 1700)], [0, 0, 0], WORLD_MAT);
+});
+
+// Game state and rings
+const game = { x: 0, y: 330, z: 0, playing: false, paused: false, heading: 0, pitch: 0, bank: 0, speed: CRUISE, roll: 0, lift: 0,
+               boost: false, invert: false, score: 0, best: 0, crash: 0, messageUntil: 0, nextHud: 0, zoom: 1 };
+const ringShape = torus(RING_RADIUS, 1.4, 0, 360, 48), course = { x: 0, y: 0, z: 0, heading: 0 };
+const rings = Array.from({ length: 6 }, () => ({
+  mesh: new Model().add(ringShape, '#ffc928', [0, 0, 0], 1, { rot: [90, 0, 0] }).build(scene, [0, 0, 0], [0, 0, 0], WORLD_MAT)
+}));
+function placeRing(ring) {
+  course.heading += between(-26, 26);
+  const distance = between(350, 600);
+  course.x += sin(rad(course.heading)) * distance;
+  course.z += cos(rad(course.heading)) * distance;
+  course.y = max(groundAt(course.x, course.z) + 70, min(700, course.y + between(-60, 60)));
+  Object.assign(ring, { x: course.x, y: course.y, z: course.z, heading: course.heading, missed: false });
+  put(ring.mesh, [ring.x, ring.y, ring.z], [0, ring.heading, 0]);
 }
 function resetCourse() {
-  course.pos.copy(state.pos);
-  course.heading = state.heading;
-  rings.forEach(placeNext);
+  Object.assign(course, { x: game.x, y: game.y, z: game.z, heading: game.heading });
+  rings.forEach(placeRing);
 }
-resetCourse();
 
-const lp = new THREE.Vector3(), lc = new THREE.Vector3();
-function checkRings() {
-  let nearest = Infinity;
-  for (const r of rings) {
-    nearest = Math.min(nearest, r.position.distanceTo(state.pos));
-    r.worldToLocal(lp.copy(prevPos));
-    r.worldToLocal(lc.copy(state.pos));
-    if (Math.sign(lp.z) !== Math.sign(lc.z)) {
-      const t = lp.z / (lp.z - lc.z);
-      const x = lp.x + (lc.x - lp.x) * t, y = lp.y + (lc.y - lp.y) * t;
-      if (Math.hypot(x, y) < RING_R - 1) {
-        score++; best = Math.max(best, score);
-        beep(660 + Math.min(score, 20) * 30);
-        showMsg('+1', 500);
-        placeNext(r);
-        continue;
-      }
+// Pictures and labels
+function drawing(w, h, draw) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  draw(canvas.getContext('2d'));
+  return canvas;
+}
+function picture(parent, canvas, w, h, pos, tilt = 0) {
+  const map = new THREE.CanvasTexture(canvas);
+  map.anisotropy = 8;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, fog: false }));
+  parent.add(put(mesh, pos, [0, 0, tilt]));
+  return mesh;
+}
+const label = (text, x, y, z) => picture(cockpit, drawing(256, 64, g => {
+  g.fillStyle = '#fff'; g.font = 'bold 42px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 34);
+}), .064, .016, [x, y, z]);
+
+// Cockpit
+const BLACK = '#1b1d21', METAL = '#9aa2a9', SHELL = '#59636c';
+const room = new Model();
+room.add(BOX, SHELL, [0, .87, 1.05], [8, .66, .08]);              // roof
+room.add(BOX, SHELL, [0, -.55, 1.05], [8, .62, .08]);             // below the windows
+room.add(BOX, '#2b2f35', [0, -.65, .95], [8, .8, .3]);            // dashboard
+for (const s of [-1, 1]) room.add(BOX, SHELL, [s * .85, .15, 1.05], [.1, .86, .08], { rot: [0, 0, s * 10.5] });
+room.add(BALL, '#e8452c', [0, -.75, 2.6], [.7, .35, 1.2]);        // engine nose
+
+// Buttons, switches and knobs
+for (const [px, rows] of [[-.5, ['NAV BCN CABIN FAN', 'FUEL PUMP BATT HEAT', 'VOL DIM TEMP TRIM']],
+                          [.5, ['AP HDG ALT PURR', 'NAP SNACK TREAT MEOW', 'COZY WARM TEA FLUFF']]]) {
+  room.add(BOX, '#3a4047', [px, -.4, .799], [.3, .22, .004]);
+  rows.forEach((row, r) => row.split(' ').forEach((text, c) => {
+    const x = px - .105 + c * .07, y = -.33 - r * .065;
+    label(text, x, y - .027, .794);
+    if (r === 0) {
+      room.add(BOX, BLACK, [x, y, .795], [.034, .028, .006]);
+      room.add(BOX, ['#57d977', '#ff6b5e', '#ffc24d', '#62b8ff'][c], [x, y, .791], [.026, .02, .008], { glow: true });
+    } else if (r === 1) {
+      room.add(CYL, METAL, [x, y, .795], [.01, .006, .01], { rot: FRONT });
+      room.rod([x, y, .794], [x, y + (c % 2 ? .016 : -.016), .778], .004, METAL);
+    } else {
+      room.add(CYL, BLACK, [x, y, .79], [.014, .014, .014], { rot: FRONT });
+      room.add(BOX, '#fff4dc', [x, y + .005, .782], [.003, .012, .002]);
     }
-    if (r.position.clone().sub(state.pos).dot(forward) < -300) placeNext(r);
+  }));
+}
+
+// Round instruments
+for (const gx of [-.15, 0, .15]) {
+  room.add(CYL, gx ? '#0b0d10' : '#3d9be0', [gx, -.345, .795], [.066, .01, .066], { rot: FRONT });
+  room.add(torus(.067, .005), METAL, [gx, -.345, .79], 1, { rot: [90, 0, 0] });
+  if (gx) for (let a = -135; a <= 135; a += 27) {
+    const s = sin(rad(a)), c = cos(rad(a));
+    room.rod([gx + s * .05, -.345 + c * .05, .788], [gx + s * .059, -.345 + c * .059, .788], .0012, '#ffffff');
   }
-  if (nearest > 2200) resetCourse();
+}
+label('KM/H', -.15, -.385, .786);
+label('ALT', .15, -.385, .786);
+
+// Cactus
+const [kx, ky, kz] = [.5, -.25, .89], GREEN = '#5fa85a';
+room.add(lathe([[0, 0], [.033, 0], [.043, .055], [.048, .055], [.048, .07], [0, .07]]), '#d9774f', [kx, ky, kz]);
+for (const s of [-1, 1]) {
+  room.add(BALL, '#3a2420', [kx + s * .013, ky + .035, kz - .04], .004);
+  room.rod([kx, ky + .112, kz], [kx + s * .043, ky + .112, kz], .01, GREEN);
+  room.rod([kx + s * .043, ky + .112, kz], [kx + s * .043, ky + .14, kz], .01, GREEN);
+  for (const y of [.112, .14]) room.add(BALL, GREEN, [kx + s * .043, ky + y, kz], .01);
+}
+room.add(BALL, GREEN, [kx, ky + .12, kz], [.026, .06, .026]);
+for (let i = 0; i < 36; i++) {
+  const y = ky + .085 + (i % 6) * .014, sx = sin(i * 2.4), sz = cos(i * 2.4);
+  room.rod([kx + sx * .02, y, kz + sz * .02], [kx + sx * .032, y + .002, kz + sz * .032], .0007, '#fff6dc');
+}
+for (let i = 0; i < 6; i++) room.add(BALL, '#ff7fab', [kx + sin(i * 1.047) * .01, ky + .182, kz + cos(i * 1.047) * .01], .008);
+room.add(BALL, '#ffd65c', [kx, ky + .186, kz], .007);
+
+// Fairy lights
+const wire = Array.from({ length: 49 }, (_, i) => [-.74 + 1.48 * i / 48, .53 - .035 * abs(sin(i / 48 * PI * 4)), .99]);
+for (let i = 0; i < 48; i++) room.rod(wire[i], wire[i + 1], .002, BLACK);
+for (let i = 2; i < 49; i += 4) room.add(BALL, '#ffd98f', [wire[i][0], wire[i][1] - .009, .99], .009, { glow: true });
+room.add(BOX, '#8a5a34', [.76, -.2275, .935], [.09, .045, .025]);  // pizza stand
+room.build(cockpit);
+
+const horizon = new Model().add(lathe([[0, -.5], [1, -.5], [1, .5], [0, .5]], 20, -90, 90), '#8a5a2b', [0, 0, 0],
+  [.062, .002, .062], { rot: FRONT }).build(cockpit, [0, -.345, .788]);
+new Model().add(BOX, '#ffb020', [0, 0, 0], [.07, .004, .002]).build(cockpit, [0, -.345, .785]);
+const needles = [-.15, .15].map(x => new Model().add(BOX, '#ffb020', [0, .022, 0], [.005, .05, .002]).build(cockpit, [x, -.345, .785]));
+const propeller = new Model().add(BOX, '#222222', [0, 0, 0], [.14, 2.5, .02]).build(cockpit, [0, -.75, 3.9], [0, 0, 0],
+  new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: .3, depthWrite: false, fog: false }));
+
+// Pepperoni pizza with one slice eaten
+const pie = new Model();
+pie.add(lathe([[0, -.005], [.055, -.005], [.085, .005], [0, .005]], 36), '#f4f7fa', [0, 0, 0]);
+pie.add(lathe([[0, -.005], [.062, -.005], [.062, .005], [0, .005]], 42, 22.5, 337.5), '#ffcf5a', [0, .011, 0]);
+pie.add(torus(.062, .0085, 22.5, 337.5), '#cf8f45', [0, .014, 0]);
+for (let i = 1; i < 8; i++) {
+  for (const [r, size] of [[.042, .0115], [.019, .007]])
+    pie.add(CYL, '#b5301f', [sin(rad(i * 45)) * r, .0175, -cos(rad(i * 45)) * r], [size, .005, size]);
+  if (i < 7) pie.rod([0, .0165, 0], [sin(rad(i * 45 + 22.5)) * .055, .0165, -cos(rad(i * 45 + 22.5)) * .055], .0015, '#c98a2e');
+}
+pie.build(cockpit, [.76, -.205, .9], [-28, 0, 0]);
+
+// hands
+const GRIP = [[.035, -.03, -.085], [.015, .015, -.06], [-.005, .035, -.035], [-.02, .04, -.01], [-.025, .035, .012]];
+for (const y of [.032, .011, -.010, -.031]) GRIP.push([.035, y, 0], [.016, y, .034], [-.014, y, .03], [-.02, y, .008]);
+const RUDE = [[0, -.05, 0], [.028, -.025, -.008], [.036, 0, -.02], [.022, .018, -.038], [.002, .018, -.042]];
+for (const [x, y] of [[.027, .038], [.009, .042], [-.009, .038], [-.026, .03]]) {
+  if (x === .009) RUDE.push([x, y, 0], [x, y + .043, -.002], [x, y + .07, -.002], [x, y + .091, -.001]);
+  else RUDE.push([x, y, 0], [x, y + .014, -.028], [x, y - .012, -.036], [x, y - .02, -.018]);
+}
+const FIST = [...RUDE.slice(0, 10), [.009, .056, -.028], [.009, .030, -.036], [.009, .022, -.018], ...RUDE.slice(13)];
+const POSES = { grip: GRIP, rude: RUDE, fist: FIST };
+const PALM = [[0, 5], [0, 9], [0, 13], [0, 17], [5, 9], [9, 13], [13, 17], [1, 5], [2, 5]];
+const CHAINS = [[0, 1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]];
+
+// Join two shapes with a soft, skin-like curve
+const blend = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k / 4; };
+
+// Melt simple limbs into one smooth skin
+function sculpt(points) {
+  const size = [.019, .0155, .0135, .0115, .0092];
+  for (const f of [1, 1.04, .98, .86]) size.push(.0118 * f, .0100 * f, .0090 * f, .0077 * f);
+  const segment = (a, b) => { const d = sub(points[b], points[a]); return { p: points[a], d, l: max(dot(d, d), 1e-9), r: size[a], dr: size[b] - size[a] }; };
+  const limb = (s, x, y, z) => {
+    const px = x - s.p[0], py = y - s.p[1], pz = z - s.p[2];
+    const t = clamp((px * s.d[0] + py * s.d[1] + pz * s.d[2]) / s.l, 0, 1);
+    const qx = px - t * s.d[0], qy = py - t * s.d[1], qz = pz - t * s.d[2];
+    return sqrt(qx * qx + qy * qy + qz * qz) - s.r - s.dr * t;
+  };
+  const palmParts = PALM.map(([a, b]) => segment(a, b));
+  const fingers = CHAINS.map(c => c.slice(1).map((b, i) => segment(c[i], b)));
+  const field = (x, y, z) => {                         // negative inside the hand, positive outside
+    let palm = limb(palmParts[0], x, y, z);
+    for (let i = 1; i < palmParts.length; i++) palm = blend(palm, limb(palmParts[i], x, y, z), .014);
+    let skin = palm;
+    for (const parts of fingers) {
+      const base = limb(parts[0], x, y, z);
+      let finger = base;
+      for (let i = 1; i < parts.length; i++) finger = blend(finger, limb(parts[i], x, y, z), .004);
+      skin = min(skin, blend(palm, base, .01), finger);
+    }
+    return skin;
+  };
+
+  // Measure the shape on a grid, then wrap a surface around it
+  const low = [0, 1, 2].map(i => min(...points.map(p => p[i])) - .028);
+  const high = [0, 1, 2].map(i => max(...points.map(p => p[i])) + .028);
+  const [nx, ny, nz] = low.map((l, i) => Math.ceil((high[i] - l) / DETAIL) + 1);
+  const layer = nx * ny, grid = new Float32Array(layer * nz), cell = new Int32Array(layer * nz).fill(-1);
+  for (let k = 0, i = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let h = 0; h < nx; h++)
+    grid[i++] = field(low[0] + h * DETAIL, low[1] + j * DETAIL, low[2] + k * DETAIL);
+
+  const corners = Array.from({ length: 8 }, (_, c) => [c & 1, c >> 1 & 1, c >> 2 & 1]);
+  const edges = [];
+  for (let a = 0; a < 8; a++) for (const bit of [1, 2, 4]) if (!(a & bit)) edges.push([a, a | bit]);
+  const verts = [], tris = [], f = new Float32Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const at = i + nx * j + layer * k;
+    let inside = 0;
+    for (let c = 0; c < 8; c++) {
+      f[c] = grid[at + corners[c][0] + nx * corners[c][1] + layer * corners[c][2]];
+      if (f[c] < 0) inside++;
+    }
+    if (inside === 0 || inside === 8) continue;
+    const sum = [0, 0, 0];
+    let count = 0;
+    for (const [a, b] of edges) if ((f[a] < 0) !== (f[b] < 0)) {
+      const t = f[a] / (f[a] - f[b]);
+      for (let q = 0; q < 3; q++) sum[q] += corners[a][q] + (corners[b][q] - corners[a][q]) * t;
+      count++;
+    }
+    cell[at] = verts.length;
+    verts.push([i, j, k].map((g, q) => low[q] + (g + sum[q] / count) * DETAIL));
+    if (!i || !j || !k) continue;
+    const quad = (a, b, c, d) => tris.push(cell[a], cell[b], cell[c], cell[a], cell[c], cell[d]);
+    const solid = f[0] < 0;
+    if (solid !== f[1] < 0) quad(at, at - nx, at - nx - layer, at - layer);
+    if (solid !== f[2] < 0) quad(at, at - 1, at - 1 - layer, at - layer);
+    if (solid !== f[4] < 0) quad(at, at - 1, at - 1 - nx, at - nx);
+  }
+
+  // Colors: pink knuckles, a thumbnail and darker creases
+  const skinColor = rgb(SKIN), pink = rgb('#cf7d66'), nailColor = rgb('#f3cdbb'), e = .001;
+  const outward = [0, 1, 2].map(i => points[3][i] - (points[2][i] + points[4][i]) / 2);
+  const nail = hypot(...outward) > .002 ? points[4].map((p, i) => p + unit(outward)[i] * size[4]) : null;
+  const norms = [], colors = [];
+  for (const [x, y, z] of verts) {
+    const n = unit([field(x + e, y, z) - field(x - e, y, z), field(x, y + e, z) - field(x, y - e, z), field(x, y, z + e) - field(x, y, z - e)]);
+    let c = skinColor;
+    const mix = (target, amount) => { c = c.map((v, i) => v + (target[i] - v) * amount); };
+    for (const i of [3, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18, 20])
+      mix(pink, .4 * exp(-((hypot(x - points[i][0], y - points[i][1], z - points[i][2]) / .012) ** 2)));
+    if (nail) mix(nailColor, .8 * clamp(1.6 - hypot(x - nail[0], y - nail[1], z - nail[2]) / .005, 0, 1));
+    const open = clamp(field(x + n[0] * .008, y + n[1] * .008, z + n[2] * .008) / .008, 0, 1);
+    norms.push(n);
+    colors.push(c.map((v, i) => v * ([.62, .50, .46][i] * (1 - open) + open)));
+  }
+  return { verts, tris, norms, colors };
+}
+const sculpted = Object.fromEntries(Object.entries(POSES).map(([name, points]) => [name, sculpt(points)]));
+function makeHand(name, side, parent) {                // the left hand is a mirror image
+  const { verts, tris, norms, colors } = sculpted[name];
+  const c = colors.flatMap((paint, i) => { const light = .74 + .36 * dot([norms[i][0] * side, norms[i][1], norms[i][2]], LIGHT); return paint.map(v => v * light); });
+  const mesh = toMesh(verts.flatMap(([x, y, z]) => [x * side, y, z]), tris, c, ROOM_MAT);
+  mesh.visible = name === 'grip';
+  parent.add(mesh);
+  return mesh;
 }
 
-// ---------- Input: keyboard ----------
-const keys = new Set();
-addEventListener('keydown', e => {
-  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
-  keys.add(e.code);
-  if (e.repeat) return;
-  if (e.code === 'KeyI') { invert = !invert; showMsg(invert ? 'Pitch inverted' : 'Pitch normal', 900); }
-  if (e.code === 'KeyC') { hand.calibrated = false; hand.samples = []; }
+// Hoodie sleeves
+function makeSleeve() {
+  const around = 112, rows = [], v = [], t = [], c = [], cuffColor = rgb(CUFF), sleeveColor = rgb(SLEEVE);
+  for (let i = 0; i < 14; i++) rows.push(.004 + .041 * i / 13);
+  for (let i = 0; i < 100; i++) rows.push(.048 + .502 * i / 99);
+  const folds = (z, a) => .003 * sin(5 * a + 40 * z + 1) * exp(-(((z - .08) / .05) ** 2))
+    + .0022 * sin(95 * z + 2.2 * sin(a) + 1.5 * sin(2 * a + 12 * z)) * (.4 + .6 * exp(-5 * z));
+  const points = rows.map(z => Array.from({ length: around }, (_, j) => {
+    const a = j / around * PI * 2;
+    const sag = .007 * (1 - cos(a)) / 2 * exp(-(((z - .1) / .05) ** 2));
+    const fabric = .041 + .02 * z + LOOSE * exp(-(((z - .085) / .04) ** 2)) + folds(z, a) + sag;
+    const cuff = .027 + .0009 * cos(28 * a), s = clamp((z - .044) / .024, 0, 1);
+    const r = cuff + (fabric - cuff) * s * s * (3 - 2 * s);
+    return [sin(a) * r, cos(a) * r, z];
+  }));
+  rows.forEach((z, i) => points[i].forEach((p, j) => {
+    const along = sub(points[min(i + 1, rows.length - 1)][j], points[max(i - 1, 0)][j]);
+    const across = sub(points[i][(j + 1) % around], points[i][(j + around - 1) % around]);
+    const n = unit(cross(along, across)), a = j / around * PI * 2, isCuff = z < .046;
+    const depth = isCuff ? .92 + .10 * cos(28 * a) : .95 + .13 * clamp(folds(z, a) / .004, -1, 1);
+    const shade = (.72 + .38 * dot(n, LIGHT)) * depth * between(.97, 1.03);
+    v.push(...p);
+    c.push(...(isCuff ? cuffColor : sleeveColor).map(x => x * shade));
+    if (i < rows.length - 1) {
+      const k = (j + 1) % around, p0 = i * around + j, q = i * around + k, r = p0 + around, s = q + around;
+      t.push(p0, q, r, q, s, r);
+    }
+  }));
+  const mesh = toMesh(v, t, c, ROOM_MAT);
+  cockpit.add(mesh);
+  return mesh;
+}
+
+// Steering wheel and arms
+const wheel = new Model();
+wheel.add(BOX, BLACK, [0, -.05, 0], [.35, .028, .026]).add(BOX, BLACK, [0, -.05, 0], [.09, .05, .036]);
+wheel.rod([0, -.05, .01], [0, -.05, .33], .014, METAL);
+for (const s of [-1, 1]) wheel.rod([s * .17, -.05, 0], [s * .17, .08, 0], .014, BLACK);
+const yoke = wheel.build(cockpit, [0, -.31, .62]), yokeAt = { y: -.31, z: .62, turn: 0 };
+const arms = [-1, 1].map(side => {
+  const hand = new THREE.Group();
+  cockpit.add(hand);
+  return { side, hand, sleeve: makeSleeve(), pose: 'grip', shown: 'grip', amount: 0,
+           models: Object.fromEntries(Object.keys(POSES).map(name => [name, makeHand(name, side, hand)])) };
 });
-addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
-function keyInput() {
-  const has = c => keys.has(c);
-  const roll  = (has('ArrowRight') || has('KeyD') ? 1 : 0) - (has('ArrowLeft') || has('KeyA') ? 1 : 0);
-  const pitch = (has('ArrowUp') || has('KeyW') ? 1 : 0) - (has('ArrowDown') || has('KeyS') ? 1 : 0);
-  const boost = has('ShiftLeft') || has('ShiftRight') || has('Space');
-  return { roll, pitch, boost, active: roll !== 0 || pitch !== 0 || boost };
+const mood = { pose: 'grip', until: 0, length: 1 };
+function react(pose, seconds) { Object.assign(mood, { pose, length: seconds, until: now() + seconds }); }
+function missRing() { react('rude', SALUTE_TIME); say('Missed!', .9); beep(220, .2); }
+
+function updateArms(dt) {
+  const left = max(mood.until - now(), 0) / mood.length, bounce = abs(sin(left * PI * 2)), turn = rad(yokeAt.turn);
+  for (const arm of arms) {
+    const raising = left > 0 && (mood.pose !== 'fist' || CHEER_HANDS.includes(arm.side));
+    if (raising) arm.pose = mood.pose;
+    arm.amount += ((raising ? 1 : 0) - arm.amount) * ease(12, dt);
+    const k = arm.amount, shown = k > .3 ? arm.pose : 'grip';   // 0 = on the wheel, 1 = fully raised
+    if (shown !== arm.shown) {
+      for (const name in arm.models) arm.models[name].visible = name === shown;
+      arm.shown = shown;
+    }
+    const gx = arm.side * .17, gy = .015;
+    const onWheel = [gx * cos(turn) + gy * sin(turn), yokeAt.y - gx * sin(turn) + gy * cos(turn), yokeAt.z];
+    const raised = [arm.side * .2, arm.pose === 'fist' ? -.10 + bounce * .10 : -.06 + bounce * .035, .55];
+    let [x, y, z] = onWheel.map((a, i) => a + (raised[i] - a) * k);
+    const tiltBy = yokeAt.turn * (1 - k) - arm.side * WRIST_TILT * k, tilt = rad(tiltBy);
+    put(arm.hand, [x, y, z], [0, arm.side * WRIST_TURN * k, tiltBy]);
+
+    // Join the sleeve to the wrist and point it at the elbow
+    const ox = POSES[shown][0][0] * arm.side, oy = POSES[shown][0][1];
+    x += ox * cos(tilt) + oy * sin(tilt);
+    y += oy * cos(tilt) - ox * sin(tilt);
+    z += POSES[shown][0][2];
+    const dx = arm.side * .52 - x, dy = -.40 - y, dz = .30 - z;
+    put(arm.sleeve, [x, y, z], [-deg(atan2(dy, hypot(dx, dz))), deg(atan2(dx, dz)), 0]);
+  }
 }
 
-// ---------- Input: hand tracking ----------
-const hand = { active: false, roll: 0, pitch: 0, boost: false, mode: '', calibrated: false, calibY: 0.5,
-               samples: [], slots: [null, null] };
-const video = document.getElementById('video');
-const overlay = document.getElementById('overlay');
-const octx = overlay.getContext('2d');
-let landmarker = null, lastVideoTime = -1;
+// Cat looking out of the window 
+const FUR = '#f2a04c', STRIPE = '#c96f26', CREAM = '#fff0d8';
+const body = new Model().add(BALL, FUR, [0, .058, 0], [.047, .062, .047]);
+for (const y of [-.015, .005, .025, .042]) body.add(torus(.047 * sqrt(1 - (y / .062) ** 2), .0028, -45, 45, 16), STRIPE, [0, .058 + y, 0]);
+for (const s of [-1, 1]) {
+  body.add(BALL, FUR, [s * .03, .024, -.012], [.024, .024, .032]);
+  body.add(BALL, CREAM, [s * .016, .008, .045], [.011, .008, .015]);
+}
+const cat = body.build(cockpit, [-.52, -.25, .9]);
+const face = new Model().add(BALL, FUR, [0, 0, 0], [.037, .033, .034]);
+for (const y of [.008, .02]) face.add(torus(.036 * sqrt(1 - (y / .033) ** 2), .0025, -35, 35, 12), STRIPE, [0, y, 0]);
+for (const s of [-1, 1]) {
+  face.add(CONE, FUR, [s * .021, .035, 0], [.014, .028, .014], { rot: [0, 0, -s * 17] });
+  face.add(CONE, '#ff9db0', [s * .021, .034, .008], [.008, .018, .008], { rot: [0, 0, -s * 17] });
+  face.add(BALL, '#231a1a', [s * .014, .005, .031], [.005, .006, .004]);
+  for (const tip of [-.004, .004]) face.rod([s * .012, -.009, .034], [s * .038, -.009 + tip, .03], .0005, CREAM);
+}
+face.add(BALL, CREAM, [0, -.011, .029], [.014, .009, .01]).add(BALL, '#ff9db0', [0, -.005, .039], [.0035, .0025, .0025]);
+const catHead = face.build(cat, [0, .132, .006]);
+const tail = new Model(), curve = [[0, 0, 0], [.025, 0, -.012], [.05, .001, -.017], [.075, .004, -.012], [.092, .014, 0], [.099, .028, .009], [.093, .042, .012]];
+for (let i = 0; i < curve.length - 1; i++) tail.rod(curve[i], curve[i + 1], .009, FUR).add(BALL, FUR, curve[i + 1], .009);
+tail.add(BALL, CREAM, curve.at(-1), .0105);
+const catTail = tail.build(cat, [0, .012, -.035]), catPose = { look: 0, lean: 0 };
 
-async function startCamera() {
+// Cat stickers 
+function catSticker(fur, marking, eyes) {
+  return drawing(256, 256, g => {
+    const shape = new Path2D(), oval = (x, y, rx, ry) => { shape.moveTo(x + rx, y); shape.ellipse(x, y, rx, ry, 0, 0, PI * 2); };
+    if (eyes === 'paw') [[128, 162, 46, 38], [66, 116, 19, 25], [106, 80, 20, 27], [150, 80, 20, 27], [190, 116, 19, 25]].forEach(o => oval(...o));
+    else { oval(128, 141, 84, 75); shape.addPath(new Path2D('M52 130 L58 44 L116 80 Z M204 130 L198 44 L140 80 Z')); }
+    g.lineJoin = g.lineCap = 'round';
+    g.strokeStyle = '#fff'; g.lineWidth = 24; g.stroke(shape);
+    g.fillStyle = fur; g.fill(shape);
+    if (eyes === 'paw') return;
+    const ink = fur === '#3b3b46' ? '#fff3d6' : '#3a2a2a';
+    const spot = (x, y, rx, ry, color) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, PI * 2); g.fill(); };
+    const line = (d, color, width) => { g.strokeStyle = color; g.lineWidth = width; g.stroke(new Path2D(d)); };
+    g.fillStyle = '#ffaec0'; g.fill(new Path2D('M68 92 L68 64 L90 80 Z M188 92 L188 64 L166 80 Z'));
+    line('M108 78 V100 M128 74 V100 M148 78 V100', marking, 8);
+    spot(77, 172, 13, 8, '#ffb7c5'); spot(179, 172, 13, 8, '#ffb7c5');
+    [94, 162].forEach((x, i) => {
+      if (eyes === 'open' || (eyes === 'wink' && i === 0)) {
+        spot(x, 140, 12, 12, ink); spot(x + 4, 135, 4, 4, ink === '#3a2a2a' ? '#fff' : '#3b3b46');
+      } else {
+        g.strokeStyle = ink; g.lineWidth = 6; g.beginPath();
+        if (eyes === 'sleep') g.arc(x, 138, 13, .2, PI - .2); else g.arc(x, 146, 13, PI + .2, -.2);
+        g.stroke();
+      }
+    });
+    line('M128 168 Q126 182 112 178 M128 168 Q130 182 144 178', ink, 5);
+    line('M64 160 L34 154 M64 172 L34 178 M192 160 L222 154 M192 172 L222 178', ink, 3);
+    g.fillStyle = '#ff7f9c'; g.fill(new Path2D('M119 158 H137 L128 169 Z'));
+  });
+}
+const ginger = catSticker('#f6a64f', '#d97a28', 'happy'), cream = catSticker('#ffdfb0', '#eec083', 'open'),
+      black = catSticker('#3b3b46', '#55556a', 'open'), grey = catSticker('#aab4c2', '#7d899a', 'sleep'),
+      calico = catSticker('#fff1dc', '#e79a52', 'wink'), paw = catSticker('#ff9dba', '', 'paw');
+for (const [image, size, x, y, z, tilt] of [
+  [ginger, .15, .75, -.35, .796, 9], [black, .12, .9, -.45, .795, -11], [paw, .07, .9, -.31, .794, -17],
+  [calico, .15, -.75, -.36, .796, -9], [grey, .12, -.91, -.44, .795, 11], [paw, .07, -.9, -.31, .794, 17],
+  [cream, .085, .86, .1, 1.0, -6], [ginger, .085, -.86, .1, 1.0, 6], [grey, .1, -.32, .62, 1.0, -7], [paw, .08, .34, .62, 1.0, 11]
+]) picture(cockpit, image, size, size, [x, y, z], tilt);
+picture(yoke, cream, .055, .055, [0, -.048, -.021]);
+
+// Your own stickers 
+for (const { file, size, x, y, tilt = 0, on = 'dashboard' } of MY_STICKERS) {
+  const img = new Image();
+  img.onerror = () => console.log('Sticker not found: stickers/' + file);
+  img.onload = () => {
+    try {
+      const fit = 450 / max(img.width, img.height), w = img.width * fit, h = img.height * fit;
+      const art = drawing(512, 512, g => {
+        g.drawImage(img, 256 - w / 2, 256 - h / 2, w, h);
+        if (g.getImageData(Math.ceil(258 - w / 2), Math.ceil(258 - h / 2), 1, 1).data[3] === 255) {   // plain photo: round the corners
+          g.globalCompositeOperation = 'destination-in';
+          g.beginPath(); g.roundRect(256 - w / 2, 256 - h / 2, w, h, 40); g.fill();
+        }
+      });
+      const white = drawing(512, 512, g => { g.drawImage(art, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512); });
+      picture(cockpit, drawing(512, 512, g => {
+        for (let i = 0; i < 32; i++) g.drawImage(white, cos(i * PI / 16) * 13, sin(i * PI / 16) * 13);
+        g.drawImage(art, 0, 0);
+      }), size, size, [x, y, on === 'dashboard' ? .793 : .998], tilt);
+    } catch (e) { console.log('Stickers only load from a website or Live Server:', e.message); }
+  };
+  img.src = 'stickers/' + file;
+}
+
+// Photo frame
+const frame = put(new THREE.Group(), [-.78, -.25, .9], [10, 0, 0]);
+cockpit.add(frame);
+const wood = new Model().add(BOX, '#8a5a34', [0, 0, 0]).build(frame), border = new Model().add(BOX, '#fffaf0', [0, 0, 0]).build(frame);
+let photo = null;
+function showPhoto(canvas) {
+  const ratio = canvas.width / canvas.height, w = min(.2, .15 * ratio), h = w / ratio, middle = (h + .03) / 2;
+  if (photo) { frame.remove(photo); photo.material.map.dispose(); photo.geometry.dispose(); }
+  wood.scale.set(w + .03, h + .03, .012); put(wood, [0, middle, 0]);
+  border.scale.set(w + .012, h + .012, .004); put(border, [0, middle, -.007]);
+  photo = picture(frame, canvas, w, h, [0, middle, -.012]);
+}
+function usePhoto(src, save) {
+  const img = new Image();
+  img.onerror = () => say('Could not open that picture', 2);
+  img.onload = () => {
+    const fit = min(1, 800 / max(img.width, img.height));
+    const canvas = drawing(Math.round(img.width * fit), Math.round(img.height * fit), g => g.drawImage(img, 0, 0, g.canvas.width, g.canvas.height));
+    showPhoto(canvas);
+    if (save) try { localStorage.setItem('handFlightPhoto', canvas.toDataURL('image/jpeg', .85)); } catch {}
+  };
+  img.src = src;
+}
+showPhoto(drawing(400, 300, g => {
+  g.fillStyle = '#ffe3ea'; g.fillRect(0, 0, 400, 300);
+  g.fillStyle = '#8a4a5c'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center';
+  g.fillText('Press P', 200, 135); g.fillText('to add a photo', 200, 195);
+}));
+let saved = null;
+try { saved = localStorage.getItem('handFlightPhoto'); } catch {}
+if (saved) usePhoto(saved, false);
+else if (location.protocol !== 'file:') usePhoto('photo.jpg', false);
+function choosePhoto() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*';
+  input.onchange = () => { game.paused = false; if (input.files[0]) usePhoto(URL.createObjectURL(input.files[0]), true); };
+  input.oncancel = () => { game.paused = false; };
+  game.paused = true;
+  keys.clear();
+  input.click();
+}
+addEventListener('focus', () => { game.paused = false; });
+
+// Hand tracking 
+const hands = { on: false, visible: false, calibrated: false, roll: 0, pitch: 0, boost: false, level: .5, samples: [] };
+const video = $('video'), dots = $('dots');
+let detector = null, lastFrame = -1;
+async function startHands() {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
   video.srcObject = stream;
   await video.play();
-  overlay.width = video.videoWidth || 640;
-  overlay.height = video.videoHeight || 480;
-
-  const fileset = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-  const opts = delegate => ({
-    baseOptions: {
-      modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-      delegate
-    },
-    runningMode: 'VIDEO', numHands: 2,
-    minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5
+  dots.width = video.videoWidth; dots.height = video.videoHeight;
+  const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const { FilesetResolver, HandLandmarker } = await import(base + '/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks(base + '/wasm');
+  const create = delegate => HandLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate },
+    runningMode: 'VIDEO', numHands: 2
   });
-  try { landmarker = await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
-  catch { landmarker = await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+  try { detector = await create('GPU'); } catch { detector = await create('CPU'); }
+  hands.on = true;
 }
+const soften = (v, dead = .09) => { v = clamp(v, -1, 1); return abs(v) < dead ? 0 : (v - Math.sign(v) * dead) / (1 - dead); };
+function readHands() {
+  if (!detector || video.readyState < 2 || video.currentTime === lastFrame) return;
+  lastFrame = video.currentTime;
+  const found = detector.detectForVideo(video, performance.now()).landmarks, aspect = video.videoWidth / video.videoHeight;
+  const g = dots.getContext('2d');
+  g.clearRect(0, 0, dots.width, dots.height);
+  g.fillStyle = '#3cdcff';
+  for (const p of found.flat()) { g.beginPath(); g.arc(p.x * dots.width, p.y * dots.height, 7, 0, PI * 2); g.fill(); }
+  if (!found.length) { hands.visible = false; hands.samples = []; return; }
 
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const deadzone = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d);
+  const info = found.map(list => {
+    const p = list.map(q => ({ x: 1 - q.x, y: q.y }));            // mirror, like the webcam preview
+    const far = i => hypot(p[i].x - p[0].x, p[i].y - p[0].y), average = key => [0, 5, 9, 13, 17].reduce((s, i) => s + p[i][key], 0) / 5;
+    return { x: average('x'), y: average('y'), fist: (far(8) + far(12) + far(16) + far(20)) / 4 / (far(9) || .001) < 1.3,
+             tilt: atan2((p[9].x - p[0].x) * aspect, p[0].y - p[9].y) };
+  }).sort((a, b) => a.x - b.x);
+  const a = info[0], b = info.at(-1);
+  const tilt = info.length > 1 ? atan2(b.y - a.y, (b.x - a.x) * aspect) : a.tilt, y = (a.y + b.y) / 2;
+  hands.visible = true;
 
-function analyzeHand(lm, aspect) {
-  let x = 0, y = 0;
-  for (const i of [0, 5, 9, 13, 17]) { x += lm[i].x; y += lm[i].y; }
-  x /= 5; y /= 5;
-  const palm = dist(lm[0], lm[9]);
-  let tips = 0;
-  for (const i of [8, 12, 16, 20]) tips += dist(lm[i], lm[0]);
-  tips /= 4;
-  const fist = tips / palm < 1.3;
-  const dx = -(lm[9].x - lm[0].x) * aspect, dy = lm[9].y - lm[0].y;
-  return { x: 1 - x, y, fist, tilt: Math.atan2(dx, -dy), lm };
-}
-
-function processHands() {
-  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
-  lastVideoTime = video.currentTime;
-  const now = performance.now();
-  const list = landmarker.detectForVideo(video, now).landmarks || [];
-  drawHands(list);
-
-  if (!list.length) {
-    hand.active = false;
-    hand.slots = [null, null];
-    hand.samples = [];
+  if (!hands.calibrated) {                                        // learn the "level" hand height
+    const t = now();
+    hands.roll = hands.pitch = 0; hands.boost = false;
+    hands.samples.push([t, y]);
+    say('Hold your hands still...', .4);
+    if (t - hands.samples[0][0] > 1.5) {
+      const recent = hands.samples.filter(s => t - s[0] < .75);
+      hands.level = recent.reduce((sum, s) => sum + s[1], 0) / recent.length;
+      hands.calibrated = true;
+      game.playing = true;
+      say('Ready! Fly!');
+    }
     return;
   }
-  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
-  const info = list.map(lm => analyzeHand(lm, aspect));
-
-  let rollRaw, yAvg, boost;
-  if (info.length >= 2) {
-    info.sort((a, b) => a.x - b.x);
-    const [L, R] = info;
-    rollRaw = Math.atan2(R.y - L.y, (R.x - L.x) * aspect);   // right hand lower → turn right
-    yAvg = (L.y + R.y) / 2;
-    boost = L.fist && R.fist;
-    hand.slots = [L.lm, R.lm];
-    hand.mode = 'Hands: wheel (2)';
-  } else {
-    rollRaw = info[0].tilt;
-    yAvg = info[0].y;
-    boost = info[0].fist;
-    hand.slots = info[0].x < 0.5 ? [info[0].lm, null] : [null, info[0].lm];
-    hand.mode = 'Hands: single';
-  }
-  hand.active = true;
-
-  // Learn the "level" height while the hands are held still
-  if (!hand.calibrated) {
-    hand.roll = hand.pitch = 0;
-    hand.boost = false;
-    hand.mode = 'Calibrating…';
-    hand.samples.push({ t: now, y: yAvg });
-    if (now - hand.samples[0].t < CALIBRATE_MS) { showMsg('Hold your hands still…', 400); return; }
-    const recent = hand.samples.filter(s => now - s.t < CALIBRATE_MS / 2);   // ignore hands still rising
-    hand.calibY = recent.reduce((sum, s) => sum + s.y, 0) / recent.length;
-    hand.calibrated = true;
-    hand.samples = [];
-    showMsg('Ready! Fly!', 900);
-  }
-
-  const lift = hand.calibY - yAvg - LEVEL_TRIM;              // + = hands raised, - = hands lowered
-  const full = lift > 0 ? PITCH_UP_FULL : PITCH_DOWN_FULL;
-  const r = deadzone(THREE.MathUtils.clamp(rollRaw / ROLL_FULL, -1, 1), 0.08);
-  const p = deadzone(THREE.MathUtils.clamp(lift / full, -1, 1), 0.1);
-  hand.roll  += (r - hand.roll) * 0.4;
-  hand.pitch += (p - hand.pitch) * 0.4;
-  hand.boost = boost;
+  const lift = hands.level - y;
+  hands.roll += (soften(tilt / HAND_TILT) - hands.roll) * .4;
+  hands.pitch += (soften(lift / (lift > 0 ? HAND_UP : HAND_DOWN)) - hands.pitch) * .4;
+  hands.boost = info.every(h => h.fist);
 }
 
-function drawHands(list) {
-  const W = overlay.width, H = overlay.height;
-  octx.clearRect(0, 0, W, H);
-  for (const lm of list) {
-    octx.strokeStyle = '#3cf'; octx.lineWidth = 4;
-    for (const c of HandLandmarker.HAND_CONNECTIONS) {
-      const a = lm[c.start], b = lm[c.end];
-      octx.beginPath(); octx.moveTo(a.x * W, a.y * H); octx.lineTo(b.x * W, b.y * H); octx.stroke();
-    }
-  }
+// Keyboard, messages and sound
+const keys = new Set();
+addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && game.playing) e.preventDefault();
+  keys.add(e.code);
+  if (e.repeat || $('start').style.display !== 'none') return;
+  if (e.code === 'KeyC') { hands.calibrated = false; hands.samples = []; }
+  if (e.code === 'KeyI') { game.invert = !game.invert; say(game.invert ? 'Pitch inverted' : 'Pitch normal'); }
+  if (e.code === 'KeyP') choosePhoto();
+  if (e.code === 'Space' && !game.playing) { game.playing = true; say('Arrows or WASD to fly', 2); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+function readControls() {
+  const on = (...codes) => codes.some(c => keys.has(c)) ? 1 : 0;
+  const roll = on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA'), lift = on('ArrowUp', 'KeyW') - on('ArrowDown', 'KeyS');
+  const boost = !!on('ShiftLeft', 'ShiftRight', 'Space');
+  if (roll || lift || boost) return [roll, lift, boost];
+  return hands.visible ? [hands.roll, hands.pitch, hands.boost] : [0, 0, false];
 }
-
-// ---------- Sound / UI helpers ----------
-let actx;
-function beep(f = 880, t = 0.12) {
+function say(text, seconds = 1.2) { $('msg').textContent = text; game.messageUntil = now() + seconds; }
+let audio;
+function beep(pitch, length = .12) {
   try {
-    actx ??= new AudioContext();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'triangle'; o.frequency.value = f;
-    g.gain.setValueAtTime(0.15, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + t);
-    o.connect(g).connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + t);
+    audio ??= new AudioContext();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'triangle'; o.frequency.value = pitch;
+    g.gain.setValueAtTime(.15, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + length);
+    o.connect(g).connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + length);
   } catch {}
 }
-const $ = id => document.getElementById(id);
-let msgTimeout;
-function showMsg(text, ms = 1200) {
-  const m = $('msg'); m.textContent = text; m.classList.remove('hidden');
-  clearTimeout(msgTimeout);
-  msgTimeout = setTimeout(() => m.classList.add('hidden'), ms);
-}
 
-// ---------- Crash / respawn ----------
+// Flying
+const boom = new THREE.Mesh(new THREE.SphereGeometry(.5, 24, 16), new THREE.MeshBasicMaterial({ color: '#ff8c1a', transparent: true }));
+boom.visible = false;
+scene.add(boom);
+
+function animateCockpit(dt) {
+  const t = now();
+  yokeAt.turn += (game.roll * 50 - yokeAt.turn) * ease(10, dt);
+  yokeAt.y += (-.31 + game.lift * .03 - yokeAt.y) * ease(10, dt);
+  yokeAt.z += (.62 - game.lift * .05 - yokeAt.z) * ease(10, dt);
+  put(yoke, [0, yokeAt.y, yokeAt.z], [0, 0, yokeAt.turn]);
+  updateArms(dt);
+  propeller.rotation.z -= dt * 43;
+  horizon.rotation.z = rad(game.bank);
+  needles[0].rotation.z = -rad(-135 + 270 * min(game.speed * 3.6 / 700, 1));
+  needles[1].rotation.z = -rad(-135 + 270 * min(max(game.y - groundAt(game.x, game.z), 0) / 900, 1));
+  const look = t % 14 > 11.5 ? 120 : sin(t * .5) * 26;            // sometimes looks back at you
+  catPose.look += (look - catPose.look) * ease(4, dt);
+  catPose.lean += (game.roll * 7 - catPose.lean) * ease(4, dt);
+  put(catHead, [0, .132, .006], [0, catPose.look, sin(t * .8) * 4]);
+  put(catTail, [0, .012, -.035], [0, sin(t * 1.4) * 14, 0]);
+  put(cat, [-.52, -.25, .9], [0, 0, catPose.lean]);
+}
+function checkRings(before, forward) {
+  for (const ring of rings) {
+    const fx = sin(rad(ring.heading)), fz = cos(rad(ring.heading)), dx = game.x - ring.x, dy = game.y - ring.y, dz = game.z - ring.z;
+    const is = dx * fx + dz * fz, was = (before[0] - ring.x) * fx + (before[2] - ring.z) * fz;
+    const crossed = was * is <= 0, offset = hypot(dx * fz - dz * fx, dy);
+    if (crossed && offset < RING_RADIUS - 1) {
+      game.score++;
+      game.best = max(game.best, game.score);
+      beep(660 + min(game.score, 20) * 30);
+      say('+1', .5);
+      react('fist', CHEER_TIME);
+      placeRing(ring);
+    } else if (crossed && offset < 200 && !ring.missed) {
+      ring.missed = true;
+      missRing();
+    } else if (dot([dx, dy, dz], forward) > 300) {
+      if (!ring.missed) missRing();
+      placeRing(ring);
+    }
+  }
+  if (min(...rings.map(r => hypot(r.x - game.x, r.y - game.y, r.z - game.z))) > 1700) resetCourse();
+}
 function crash() {
-  crashTimer = 2;
+  say(`Crashed! Score ${game.score}`, 1.9);
+  beep(130, .5);
+  Object.assign(game, { score: 0, crash: 2, boost: false });
   cockpit.visible = false;
-  $('boostTag').style.opacity = 0;
-  boom.position.copy(state.pos); boom.scale.setScalar(1); boom.material.opacity = 1; boom.visible = true;
-  $('flash').style.transition = 'none'; $('flash').style.opacity = 0.6;
-  requestAnimationFrame(() => { $('flash').style.transition = 'opacity 1s'; $('flash').style.opacity = 0; });
-  beep(110, 0.6);
-  showMsg(`Crashed! Score ${score}`, 1800);
-  score = 0;
+  put(player, [game.x, game.y, game.z], [0, game.heading, 0]);
+  put(camera, [0, 45, -90], [25, 0, 0]);
+  put(boom, [game.x, game.y, game.z]);
+  boom.visible = true;
 }
 function respawn() {
-  state.pos.y = Math.max(heightAt(state.pos.x, state.pos.z), 0) + 220;
-  state.pitch = 0; state.bank = 0; state.speed = CRUISE;
+  Object.assign(game, { y: groundAt(game.x, game.z) + 220, pitch: 0, bank: 0, speed: CRUISE, crash: 0 });
+  put(camera, [0, 0, 0]);
   cockpit.visible = true; boom.visible = false;
   resetCourse();
 }
-
-// ---------- Update ----------
 function update(dt) {
-  if (crashTimer > 0) {
-    crashTimer -= dt;
-    boom.scale.setScalar(1 + (2 - crashTimer) * 15);
-    boom.material.opacity = Math.max(crashTimer / 2, 0);
-    if (crashTimer <= 0) respawn();
+  if (game.crash > 0) {
+    game.crash -= dt;
+    boom.scale.setScalar(2 + (2 - game.crash) * 25);
+    boom.material.opacity = max(game.crash / 2, 0);
+    if (game.crash <= 0) respawn();
     return;
   }
+  animateCockpit(dt);
+  if (!game.playing) return;
+  [game.roll, game.lift, game.boost] = readControls();
+  const lift = game.invert ? -game.lift : game.lift;
+  game.bank += (game.roll * MAX_BANK - game.bank) * ease(3, dt);
+  game.pitch += (lift * (lift > 0 ? MAX_CLIMB : MAX_DIVE) - game.pitch) * ease(2.8, dt);
+  game.heading += sin(rad(game.bank)) * TURN_RATE * dt;
+  const target = max(40, (game.boost ? BOOST : CRUISE) - sin(rad(game.pitch)) * 40);
+  game.speed += (target - game.speed) * ease(1.2, dt);
 
-  const k = keyInput();
-  let src = useCamera ? 'No hands seen → auto-level' : 'Keyboard';
-  ctl.roll = 0; ctl.pitch = 0; ctl.boost = false;
-  if (k.active) { ctl.roll = k.roll; ctl.pitch = k.pitch; ctl.boost = k.boost; src = 'Keyboard'; }
-  else if (hand.active) { ctl.roll = hand.roll; ctl.pitch = hand.pitch; ctl.boost = hand.boost; src = hand.mode; }
-  const pitch = invert ? -ctl.pitch : ctl.pitch;
-
-  const pitchTarget = pitch * (pitch > 0 ? MAX_CLIMB : MAX_DIVE);
-  state.bank  += (ctl.roll * MAX_BANK - state.bank) * (1 - Math.exp(-3.0 * dt));
-  state.pitch += (pitchTarget - state.pitch) * (1 - Math.exp(-2.8 * dt));
-  state.heading -= Math.sin(state.bank) * TURN_RATE * dt;
-  const targetSpeed = Math.max(40, (ctl.boost ? BOOST : CRUISE) - Math.sin(state.pitch) * 40);
-  state.speed += (targetSpeed - state.speed) * (1 - Math.exp(-1.2 * dt));
-
-  body.rotation.set(state.pitch, state.heading, -state.bank, 'YXZ');
-  forward.set(0, 0, -1).applyQuaternion(body.quaternion);
-
-  prevPos.copy(state.pos);
-  state.pos.addScaledVector(forward, state.speed * dt);
-  if (state.pos.y > 900) state.pos.y = 900;
-  prop.rotation.z += dt * (25 + state.speed * 0.4);
-
-  if (Math.abs(state.pos.x - terrain.position.x) > SNAP || Math.abs(state.pos.z - terrain.position.z) > SNAP)
-    updateTerrain(Math.round(state.pos.x / SNAP) * SNAP, Math.round(state.pos.z / SNAP) * SNAP);
-  water.position.set(state.pos.x, 0, state.pos.z);
-
-  const ground = Math.max(heightAt(state.pos.x, state.pos.z), 0);
-  if (state.pos.y < ground + 4) { crash(); return; }
-
-  checkRings();
-
-  const altitude = state.pos.y - ground;
-  if (frame++ % 3 === 0) drawGauges(altitude);
-  $('score').textContent = score;
-  $('best').textContent = best;
-  $('spd').textContent = Math.round(state.speed * 3.6);
-  $('alt').textContent = Math.round(altitude);
-  $('mode').textContent = src + (invert ? ' · inverted' : '');
-  $('boostTag').style.opacity = ctl.boost ? 1 : 0;
-}
-
-// ---------- Camera ----------
-function updateCamera(dt) {
-  if (crashTimer > 0) {
-    // Step outside to watch the explosion
-    const x = state.pos.x + Math.sin(state.heading) * 90, z = state.pos.z + Math.cos(state.heading) * 90;
-    camera.position.set(x, Math.max(state.pos.y + 35, heightAt(x, z) + 15), z);
-    camera.lookAt(state.pos);
-    return;
-  }
-  camera.position.copy(state.pos);
-  camera.quaternion.copy(body.quaternion);
-  const fov = ctl.boost ? 82 : 70;
-  camera.fov += (fov - camera.fov) * (1 - Math.exp(-3 * dt));
-  camera.updateProjectionMatrix();
-
-  const shake = ctl.boost ? 0.003 : 0.0006;
-  cockpit.position.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0);
-}
-
-function updateClouds() {
-  for (const c of clouds) {
-    const dx = c.position.x - state.pos.x, dz = c.position.z - state.pos.z;
-    if (dx * dx + dz * dz > 2600 * 2600) {
-      const a = state.heading + (Math.random() - 0.5) * 1.6, d = 2000 + Math.random() * 500;
-      c.position.x = state.pos.x - Math.sin(a) * d;
-      c.position.z = state.pos.z - Math.cos(a) * d;
-    }
+  const before = [game.x, game.y, game.z], p = rad(game.pitch), h = rad(game.heading);
+  const forward = [sin(h) * cos(p), sin(p), cos(h) * cos(p)];
+  game.x += forward[0] * game.speed * dt;
+  game.y = min(game.y + forward[1] * game.speed * dt, 900);
+  game.z += forward[2] * game.speed * dt;
+  if (game.y < groundAt(game.x, game.z) + 4) { crash(); return; }
+  checkRings(before, forward);
+  updateTiles();
+  for (const cloud of clouds) if (hypot(cloud.position.x - game.x, -cloud.position.z - game.z) > 1900) {
+    const a = rad(game.heading + between(-45, 45));
+    cloud.position.x = game.x + sin(a) * 1800;
+    cloud.position.z = -(game.z + cos(a) * 1800);
   }
 }
-
-function resize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = cockpitCam.aspect = innerWidth / innerHeight;
+function updateView(dt) {
+  game.zoom += ((game.boost ? 1.2 : 1) - game.zoom) * ease(3, dt);
+  camera.fov = deg(2 * Math.atan(max(1.235 / camera.aspect, .76) * game.zoom));   // always keeps the dashboard in view
   camera.updateProjectionMatrix();
-  cockpitCam.updateProjectionMatrix();
-  shell.scale.x = THREE.MathUtils.clamp(camera.aspect / 1.78, 0.5, 1.5);   // fit the windows to the screen
+  if (game.crash <= 0) put(player, [game.x, game.y, game.z], [-game.pitch, game.heading, game.bank]);
+  water.position.set(game.x, 0, -game.z);
+  if (now() > game.messageUntil) $('msg').textContent = '';
+  if (now() > game.nextHud) {
+    game.nextHud = now() + .12;
+    $('hud').textContent = `Score ${game.score}   Best ${game.best}\nSpeed ${Math.round(game.speed * 3.6)} km/h\n`
+      + `Altitude ${Math.round(game.y - groundAt(game.x, game.z))} m${game.boost ? '\nBOOST' : ''}`;
+  }
 }
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; }
 addEventListener('resize', resize);
 resize();
-drawGauges(200);
+updateTiles(999);
+resetCourse();
 
-// ---------- Main loop ----------
-const clock = new THREE.Clock();
-function loop() {
-  requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  if (useCamera && started) processHands();
-  if (started) update(dt);
-  updatePilotHands(dt);
-  updateCamera(dt);
-  updateClouds();
-  renderer.clear();
+let last = now();
+renderer.setAnimationLoop(() => {
+  const t = now(), dt = min(t - last, .05);
+  last = t;
+  if (!game.paused) {
+    if (hands.on) readHands();
+    update(dt);
+  }
+  updateView(dt);
   renderer.render(scene, camera);
-  renderer.clearDepth();
-  renderer.render(cockpitScene, cockpitCam);
-}
-loop();
+});
 
-// ---------- Start screen ----------
-function begin() {
-  $('start').style.display = 'none';
-  started = true;
-  showMsg(useCamera ? 'Hold your hands up like a wheel' : 'Arrows / WASD to fly', 2200);
-}
-$('btnKey').onclick = () => { useCamera = false; begin(); };
+// Start screen 
+$('btnKey').onclick = () => { $('start').style.display = 'none'; game.playing = true; say('Arrows or WASD to fly', 2); };
 $('btnCam').onclick = async () => {
   $('btnCam').disabled = $('btnKey').disabled = true;
-  $('btnCam').textContent = 'Loading hand model…';
+  $('btnCam').textContent = 'Loading hand tracking...';
   try {
-    await startCamera();
-    useCamera = true;
+    await startHands();
     $('cam').style.display = 'block';
-    begin();
+    $('start').style.display = 'none';
+    say('Hold your hands up like a steering wheel', 4);
   } catch (e) {
     console.error(e);
-    $('err').textContent = 'Camera / model failed: ' + (e.message || e) + '. Use localhost or HTTPS, or try keyboard.';
-    $('btnCam').textContent = 'Start with hand control';
+    video.srcObject?.getTracks().forEach(track => track.stop());
+    $('err').textContent = `Hand control failed: ${e.message || e}. You can still use the keyboard.`;
+    $('btnCam').textContent = 'Try hand control again';
     $('btnCam').disabled = $('btnKey').disabled = false;
   }
 };
